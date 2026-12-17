@@ -1,0 +1,140 @@
+/* ByTheBook design tokens and base styles. Components keep their own layout in <style> blocks. */
+:root {
+  /* Base colours: the ones Settings lets you change. Everything below is derived from them. */
+  --paper: #f2f0eb;
+  --sheet: #ffffff;
+  --ink: #17191c;
+  --bar: #1c2026;
+  --bar-ink: #eeece7;
+  --accent: #b6470f;
+  --go: #2b7448;
+  --stop: #b0261b;
+  color-scheme: light;
+
+  --sunk: color-mix(in srgb, var(--sheet) 55%, var(--paper));
+  --ink-2: color-mix(in srgb, var(--ink) 76%, var(--sheet));
+  --ink-3: color-mix(in srgb, var(--ink) 54%, var(--sheet));
+  --rule: color-mix(in srgb, var(--ink) 11%, var(--sheet));
+  --rule-2: color-mix(in srgb, var(--ink) 22%, var(--sheet));
+  --bar-2: color-mix(in srgb, var(--bar-ink) 10%, var(--bar));
+  --bar-ink-2: color-mix(in srgb, var(--bar-ink) 62%, var(--bar));
+  --bar-accent: color-mix(in srgb, var(--accent) 55%, var(--bar-ink));
+  --bar-go: color-mix(in srgb, var(--go) 55%, var(--bar-ink));
+  --accent-tint: color-mix(in srgb, var(--accent) 11%, var(--sheet));
+  --go-tint: color-mix(in srgb, var(--go) 13%, var(--sheet));
+  --warn: #d9a21b;
+  --warn-tint: color-mix(in srgb, var(--warn) 18%, var(--sheet));
+  --hit: color-mix(in srgb, var(--warn) 28%, var(--sheet));
+  --hover: color-mix(in srgb, var(--ink) 4%, transparent);
+  --hover-2: color-mix(in srgb, var(--ink) 8%, transparent);
+  --primary-bg: var(--ink);
+  --primary-ink: var(--sheet);
+  --pdf-bg: color-mix(in srgb, var(--ink) 12%, var(--paper));
+  --shadow: rgba(0, 0, 0, 0.3);
+
+  --radius: 6px;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+}
+:root[data-theme='dark'] {
+  --paper: #141619;
+  --sheet: #1b1e22;
+  --ink: #e6e4df;
+  --bar: #0d0f11;
+  --bar-ink: #eeece7;
+  --accent: #e07a44;
+  --go: #55ad79;
+  --stop: #ec6a5a;
+  --shadow: rgba(0, 0, 0, 0.6);
+  --warn: #c8961a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 14.5px/1.45 var(--font);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+input, textarea, [contenteditable] { user-select: text; }
+h1, h2, h3 { font-family: var(--font-display); margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+
+button { font: inherit; color: inherit; cursor: pointer; }
+input, textarea, select { font: inherit; color: var(--ink); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 34px; padding: 0 13px;
+  background: transparent; border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); border-radius: var(--radius);
+  white-space: nowrap; font-weight: 500;
+}
+.btn:hover { background: var(--hover-2); border-color: color-mix(in srgb, var(--ink) 34%, transparent); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.45; cursor: default; transform: none; background: transparent; }
+.btn.primary { background: var(--primary-bg); color: var(--primary-ink); border-color: var(--primary-bg); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.12); }
+.btn.accent { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+.btn.accent:hover { filter: brightness(1.08); }
+.btn.on { border-color: var(--accent); background: var(--accent-tint); color: color-mix(in srgb, var(--accent) 60%, var(--ink)); }
+.btn.danger { color: var(--stop); }
+.btn.danger.primary { background: var(--stop); border-color: var(--stop); color: #fff; }
+.btn.ghost { background: transparent; border-color: transparent; }
+.btn.ghost:hover { background: var(--hover-2); border-color: transparent; }
+.btn.sm { height: 28px; padding: 0 9px; font-size: 13px; gap: 5px; }
+
+/* Pop-up windows: a dimmed backdrop (.scrim) around a sheet (.dlg). Each window sets its own size. */
+.scrim {
+  position: fixed; inset: 0; z-index: 85; display: grid; place-items: center;
+  background: color-mix(in srgb, #08090b 58%, transparent); animation: scrim-in 0.12s ease-out;
+}
+.dlg {
+  background: var(--sheet); color: var(--ink); border: 1px solid var(--rule-2); border-radius: 10px;
+  box-shadow: 0 24px 70px var(--shadow); animation: dlg-in 0.14s ease-out; outline: none;
+}
+.dlg h2 { font-size: 18px; }
+@keyframes scrim-in { from { opacity: 0; } }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
+@media (prefers-reduced-motion: reduce) { .scrim, .dlg { animation: none; } }
+
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field > span { font-size: 12px; color: var(--ink-3); font-weight: 600; letter-spacing: 0.02em; }
+.input, .field input, .field textarea, .field select {
+  width: 100%; padding: 7px 9px;
+  background: var(--sheet); border: 1px solid var(--rule-2); border-radius: var(--radius);
+}
+.field textarea { resize: vertical; min-height: 84px; line-height: 1.5; }
+.input:focus, .field input:focus, .field textarea:focus, .field select:focus {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint);
+}
+.field input:read-only, .field textarea:read-only { background: var(--sunk); border-color: var(--rule); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--ink-3);
+}
+.muted { color: var(--ink-3); }
+
+.meter { height: 4px; background: var(--rule); border-radius: 2px; overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--go); border-radius: 2px; }
+
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ink) 22%, transparent); border: 3px solid transparent; background-clip: padding-box; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 35%, transparent); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Printing: only the print layout (PrintView) goes on paper. */
+@page { margin: 14mm 12mm; }
+@media print {
+  html, body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  .shell { display: none !important; }
+  .print-root { display: block !important; }
+}

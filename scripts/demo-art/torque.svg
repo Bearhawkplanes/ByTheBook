@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" font-family="Segoe UI, Arial, sans-serif">
+<rect width="800" height="600" fill="#f6f4ef"/>
+<g fill="none" stroke="#22252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+<rect x="80" y="150" width="640" height="300" rx="16" fill="#e7e3da"/>
+<circle cx="180" cy="300" r="58" fill="#fff"/>
+<circle cx="327" cy="300" r="58" fill="#fff"/>
+<circle cx="474" cy="300" r="58" fill="#fff"/>
+<circle cx="621" cy="300" r="58" fill="#fff"/>
+<circle cx="400" cy="190" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="255" cy="190" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="545" cy="190" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="110" cy="190" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="690" cy="190" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="400" cy="410" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="255" cy="410" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="545" cy="410" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="110" cy="410" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+<circle cx="690" cy="410" r="22" fill="#fff" stroke="#c4561c" stroke-width="3"/>
+</g>
+<text x="400" y="80" font-size="26" fill="#22252a" text-anchor="middle" font-weight="600">Cylinder head bolts: tightening order</text>
+<text x="400" y="112" font-size="16" fill="#55524c" text-anchor="middle" font-weight="400">Front of the engine at the left</text>
+<text x="400" y="505" font-size="19" fill="#c4561c" text-anchor="middle" font-weight="700">Stage 1: 30 ft-lb   ·   Stage 2: 60 ft-lb   ·   Stage 3: 85 ft-lb</text>
+<text x="400" y="532" font-size="15" fill="#55524c" text-anchor="middle" font-weight="400">Demo values: see manual page 8</text>
+<text x="400" y="197" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">1</text>
+<text x="255" y="197" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">2</text>
+<text x="545" y="197" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">3</text>
+<text x="110" y="197" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">4</text>
+<text x="690" y="197" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">5</text>
+<text x="400" y="417" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">6</text>
+<text x="255" y="417" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">7</text>
+<text x="545" y="417" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">8</text>
+<text x="110" y="417" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">9</text>
+<text x="690" y="417" font-size="19" fill="#22252a" text-anchor="middle" font-weight="700">10</text>
+<text x="32" y="570" font-size="15" fill="#6b6760">Demo picture · not to scale</text>
+</svg>

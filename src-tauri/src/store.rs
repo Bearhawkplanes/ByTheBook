@@ -1,0 +1,803 @@
+//! Checklist files: one SQLite database per checklist (`<name>.btb`) in the save folder.
+//!
+//! Tables:
+//! - `meta`    key/value summary (name, done, total, updated) so the main menu can list files
+//!             without reading the whole checklist.
+//! - `doc`     one row: the checklist itself as JSON (sections > main items > steps).
+//! - `media`   pictures and PDFs, stored once as raw bytes and referenced from the JSON by id.
+//! - `log`     the activity log, append-only.
+//! - `pdftext` the words of each PDF page, read once so searching is instant next time.
+//!
+//! Next to the checklists: `.folders.json` (folders on the main menu, names only) and
+//! `Backups/<checklist>/<date>.btb` (automatic copies, newest few kept).
+
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub const EXT: &str = "btb";
+const FORMAT: &str = "1";
+const FOLDERS: &str = ".folders.json";
+const BACKUPS: &str = "Backups";
+pub const BACKUP_EVERY_MS: i64 = 10 * 60 * 1000;
+const BACKUPS_KEPT: usize = 3;
+
+pub type Res<T> = Result<T, String>;
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+fn ms_of(t: SystemTime) -> i64 {
+    t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Summary {
+    pub id: String,
+    pub name: String,
+    pub done: i64,
+    pub total: i64,
+    pub updated: i64,
+    pub size: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct MediaInfo {
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    pub size: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct LogEntry {
+    #[serde(default)]
+    pub at: i64,
+    pub who: String,
+    pub event: String,
+    pub item: String,
+    #[serde(default)]
+    pub detail: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Progress {
+    pub name: String,
+    pub done: i64,
+    pub total: i64,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Opened {
+    pub id: String,
+    pub json: String,
+    pub media: Vec<MediaInfo>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub parent: Option<String>,
+}
+
+/// Folders on the main menu. Only names: checklist files never move.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Folders {
+    #[serde(default)]
+    pub f: Vec<Folder>,
+    /// checklist id > folder id
+    #[serde(default)]
+    pub m: HashMap<String, String>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Backup {
+    pub path: String,
+    pub at: i64,
+    pub size: u64,
+}
+
+pub struct OpenFile {
+    pub id: String,
+    pub conn: Connection,
+    /// Saved since the last backup.
+    pub changed: bool,
+}
+
+pub struct Store {
+    dir: RwLock<PathBuf>,
+    pub open: Mutex<Option<OpenFile>>,
+    last_backup: Mutex<HashMap<String, i64>>,
+}
+
+fn schema(conn: &Connection) -> Res<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS doc(id INTEGER PRIMARY KEY CHECK(id=1), json TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS media(id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL,
+             size INTEGER NOT NULL, added INTEGER NOT NULL, data BLOB NOT NULL);
+         CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
+             who TEXT NOT NULL, event TEXT NOT NULL, item TEXT NOT NULL, detail TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS pdftext(pdf TEXT NOT NULL, page INTEGER NOT NULL, text TEXT NOT NULL,
+             PRIMARY KEY(pdf, page));",
+    )
+    .map_err(err)
+}
+
+/// Opens a checklist file for writing. Waits (instead of failing) while a backup is reading it.
+fn open_rw(path: &Path) -> Res<Connection> {
+    let conn = Connection::open(path).map_err(err)?;
+    conn.busy_timeout(Duration::from_secs(60)).map_err(err)?;
+    Ok(conn)
+}
+
+fn open_ro(path: &Path) -> Res<Connection> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
+    conn.busy_timeout(Duration::from_secs(60)).map_err(err)?;
+    Ok(conn)
+}
+
+fn set_meta(conn: &Connection, k: &str, v: &str) -> Res<()> {
+    conn.execute("INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v", params![k, v])
+        .map(|_| ())
+        .map_err(err)
+}
+
+fn get_meta(conn: &Connection, k: &str) -> Option<String> {
+    conn.query_row("SELECT v FROM meta WHERE k=?1", [k], |r| r.get(0)).optional().ok().flatten()
+}
+
+fn write_progress(conn: &Connection, p: &Progress) -> Res<()> {
+    set_meta(conn, "name", &p.name)?;
+    set_meta(conn, "done", &p.done.to_string())?;
+    set_meta(conn, "total", &p.total.to_string())?;
+    set_meta(conn, "updated", &now_ms().to_string())
+}
+
+pub fn mime_of(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("bmp") => "image/bmp",
+        Some("svg") => "image/svg+xml",
+        Some("avif") => "image/avif",
+        Some("pdf") => "application/pdf",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        _ => "application/octet-stream",
+    }
+}
+
+/// A file name for a checklist name: no characters Windows refuses, never empty.
+pub fn safe_stem(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c })
+        .collect();
+    let s = s.trim().trim_end_matches('.').trim().to_string();
+    if s.is_empty() { "Untitled".into() } else { s.chars().take(120).collect() }
+}
+
+fn stamp(ms: i64) -> String {
+    // yyyy-mm-dd hh-mm-ss (UTC), sortable and safe in file names.
+    let s = ms / 1000;
+    let (days, rem) = (s.div_euclid(86400), s.rem_euclid(86400));
+    let (h, m, sec) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // civil-from-days (Howard Hinnant)
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if mo <= 2 { y + 1 } else { y };
+    format!("{y:04}-{mo:02}-{d:02} {h:02}-{m:02}-{sec:02}")
+}
+
+impl Store {
+    pub fn new(dir: PathBuf) -> Res<Self> {
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        Ok(Store { dir: RwLock::new(dir), open: Mutex::new(None), last_backup: Mutex::new(HashMap::new()) })
+    }
+
+    pub fn dir(&self) -> PathBuf {
+        self.dir.read().unwrap().clone()
+    }
+
+    /// Switches to another save folder (the open checklist is closed first by the page).
+    pub fn set_dir(&self, dir: PathBuf) -> Res<()> {
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        *self.open.lock().unwrap() = None;
+        *self.dir.write().unwrap() = dir;
+        Ok(())
+    }
+
+    pub fn path_of(&self, id: &str) -> Res<PathBuf> {
+        if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
+            return Err("Bad checklist id".into());
+        }
+        Ok(self.dir().join(format!("{id}.{EXT}")))
+    }
+
+    fn unique_id(&self, name: &str) -> String {
+        let base = safe_stem(name);
+        let dir = self.dir();
+        let mut id = base.clone();
+        let mut n = 2;
+        while dir.join(format!("{id}.{EXT}")).exists() {
+            id = format!("{base} ({n})");
+            n += 1;
+        }
+        id
+    }
+
+    fn summary_of(&self, path: &Path) -> Res<Summary> {
+        let conn = open_ro(path)?;
+        let num = |k: &str| get_meta(&conn, k).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+        Ok(Summary {
+            name: get_meta(&conn, "name").unwrap_or_else(|| id.clone()),
+            done: num("done"),
+            total: num("total"),
+            updated: num("updated"),
+            size: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+            id,
+        })
+    }
+
+    pub fn list(&self) -> Res<Vec<Summary>> {
+        let mut out = vec![];
+        for e in std::fs::read_dir(self.dir()).map_err(err)?.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) == Some(EXT) {
+                if let Ok(s) = self.summary_of(&p) {
+                    out.push(s);
+                }
+            }
+        }
+        out.sort_by(|a, b| b.updated.cmp(&a.updated));
+        Ok(out)
+    }
+
+    pub fn create(&self, json: &str, p: &Progress, folder: Option<&str>) -> Res<Summary> {
+        let id = self.unique_id(&p.name);
+        let path = self.path_of(&id)?;
+        let conn = open_rw(&path)?;
+        schema(&conn)?;
+        set_meta(&conn, "format", FORMAT)?;
+        set_meta(&conn, "created", &now_ms().to_string())?;
+        conn.execute("INSERT INTO doc(id,json) VALUES(1,?1)", [json]).map_err(err)?;
+        write_progress(&conn, p)?;
+        drop(conn);
+        self.file_into(&id, folder)?;
+        self.summary_of(&path)
+    }
+
+    pub fn open(&self, id: &str) -> Res<Opened> {
+        let path = self.path_of(id)?;
+        if !path.exists() {
+            return Err(format!("Checklist \"{id}\" was not found"));
+        }
+        let conn = open_rw(&path)?;
+        schema(&conn)?;
+        let json: String = conn.query_row("SELECT json FROM doc WHERE id=1", [], |r| r.get(0)).map_err(err)?;
+        let media = media_list(&conn)?;
+        *self.open.lock().unwrap() = Some(OpenFile { id: id.to_string(), conn, changed: false });
+        Ok(Opened { id: id.to_string(), json, media })
+    }
+
+    pub fn with_open<T>(&self, f: impl FnOnce(&mut OpenFile) -> Res<T>) -> Res<T> {
+        let mut g = self.open.lock().unwrap();
+        match g.as_mut() {
+            Some(o) => f(o),
+            None => Err("No checklist is open".into()),
+        }
+    }
+
+    pub fn open_id(&self) -> Option<String> {
+        self.open.lock().unwrap().as_ref().map(|o| o.id.clone())
+    }
+
+    /// Saves; returns the checklist id when a backup is due (the caller makes it off-thread).
+    pub fn save(&self, json: &str, p: &Progress) -> Res<Option<String>> {
+        let id = self.with_open(|o| {
+            let tx = o.conn.transaction().map_err(err)?;
+            tx.execute("INSERT INTO doc(id,json) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET json=excluded.json", [json])
+                .map_err(err)?;
+            write_progress(&tx, p)?;
+            tx.commit().map_err(err)?;
+            o.changed = true;
+            Ok(o.id.clone())
+        })?;
+        let mut lb = self.last_backup.lock().unwrap();
+        let last = *lb.entry(id.clone()).or_insert_with(|| {
+            // First save this session: count from the newest backup on disk.
+            self.backups(&id).ok().and_then(|b| b.first().map(|x| x.at)).unwrap_or(0)
+        });
+        Ok(if now_ms() - last >= BACKUP_EVERY_MS { Some(id) } else { None })
+    }
+
+    /// Closes the open checklist, first removing media no longer referenced (`keep`).
+    /// Returns its id when it was changed since the last backup.
+    pub fn close(&self, keep: Option<Vec<String>>) -> Res<Option<String>> {
+        let mut g = self.open.lock().unwrap();
+        let mut changed = None;
+        if let Some(o) = g.as_ref() {
+            if o.changed {
+                changed = Some(o.id.clone());
+            }
+            if let Some(keep) = keep {
+                let ids: Vec<String> = media_list(&o.conn)?.into_iter().map(|m| m.id).collect();
+                for id in ids.iter().filter(|i| !keep.contains(i)) {
+                    o.conn.execute("DELETE FROM media WHERE id=?1", [id]).map_err(err)?;
+                    o.conn.execute("DELETE FROM pdftext WHERE pdf=?1", [id]).map_err(err)?;
+                }
+                // Give the freed space back once it is worth it.
+                let free: i64 = o.conn.query_row("PRAGMA freelist_count", [], |r| r.get(0)).unwrap_or(0);
+                if free > 2048 {
+                    let _ = o.conn.execute_batch("VACUUM");
+                }
+            }
+        }
+        *g = None;
+        Ok(changed)
+    }
+
+    pub fn add_media(&self, name: &str, mime: &str, data: &[u8]) -> Res<MediaInfo> {
+        self.with_open(|o| {
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            o.conn
+                .execute(
+                    "INSERT INTO media(id,name,mime,size,added,data) VALUES(?1,?2,?3,?4,?5,?6)",
+                    params![id, name, mime, data.len() as i64, now_ms(), data],
+                )
+                .map_err(err)?;
+            Ok(MediaInfo { id, name: name.into(), mime: mime.into(), size: data.len() as i64 })
+        })
+    }
+
+    pub fn media(&self, id: &str) -> Res<(String, Vec<u8>)> {
+        self.with_open(|o| {
+            o.conn
+                .query_row("SELECT mime,data FROM media WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(err)
+        })
+    }
+
+    pub fn pdf_text(&self, pdf: &str) -> Res<Vec<String>> {
+        self.with_open(|o| {
+            let mut st = o.conn.prepare("SELECT text FROM pdftext WHERE pdf=?1 ORDER BY page").map_err(err)?;
+            let rows = st.query_map([pdf], |r| r.get(0)).map_err(err)?;
+            rows.collect::<Result<Vec<String>, _>>().map_err(err)
+        })
+    }
+
+    pub fn set_pdf_text(&self, pdf: &str, pages: &[String]) -> Res<()> {
+        self.with_open(|o| {
+            let tx = o.conn.transaction().map_err(err)?;
+            tx.execute("DELETE FROM pdftext WHERE pdf=?1", [pdf]).map_err(err)?;
+            for (i, t) in pages.iter().enumerate() {
+                tx.execute("INSERT INTO pdftext(pdf,page,text) VALUES(?1,?2,?3)", params![pdf, i as i64 + 1, t])
+                    .map_err(err)?;
+            }
+            tx.commit().map_err(err)
+        })
+    }
+
+    pub fn log_add(&self, entries: &[LogEntry]) -> Res<()> {
+        self.with_open(|o| {
+            let tx = o.conn.transaction().map_err(err)?;
+            for e in entries {
+                let at = if e.at > 0 { e.at } else { now_ms() };
+                tx.execute(
+                    "INSERT INTO log(at,who,event,item,detail) VALUES(?1,?2,?3,?4,?5)",
+                    params![at, e.who, e.event, e.item, e.detail],
+                )
+                .map_err(err)?;
+            }
+            tx.commit().map_err(err)
+        })
+    }
+
+    pub fn log_list(&self) -> Res<Vec<LogEntry>> {
+        self.with_open(|o| log_rows(&o.conn))
+    }
+
+    /// The log of any checklist, without opening it.
+    pub fn log_of(&self, id: &str) -> Res<Vec<LogEntry>> {
+        if self.open_id().as_deref() == Some(id) {
+            return self.log_list();
+        }
+        log_rows(&open_ro(&self.path_of(id)?)?)
+    }
+
+    /// Renames a checklist: the file, the name inside it, its folder entry and its backups.
+    pub fn rename(&self, id: &str, name: &str) -> Res<Summary> {
+        let from = self.path_of(id)?;
+        let is_open = self.open_id().as_deref() == Some(id);
+        let new_id = if safe_stem(name) == id { id.to_string() } else { self.unique_id(name) };
+        let mut changed = false;
+        if is_open {
+            changed = self.with_open(|o| {
+                set_meta(&o.conn, "name", name)?;
+                Ok(o.changed)
+            })?;
+            *self.open.lock().unwrap() = None;
+        } else {
+            let conn = open_rw(&from)?;
+            set_meta(&conn, "name", name)?;
+        }
+        let to = self.path_of(&new_id)?;
+        if to != from {
+            std::fs::rename(&from, &to).map_err(err)?;
+            let bdir = self.dir().join(BACKUPS);
+            if bdir.join(id).exists() && !bdir.join(&new_id).exists() {
+                let _ = std::fs::rename(bdir.join(id), bdir.join(&new_id));
+            }
+            let mut f = self.folders()?;
+            if let Some(fid) = f.m.remove(id) {
+                f.m.insert(new_id.clone(), fid);
+                self.set_folders(&f)?;
+            }
+        }
+        if is_open {
+            let conn = open_rw(&to)?;
+            *self.open.lock().unwrap() = Some(OpenFile { id: new_id.clone(), conn, changed });
+        }
+        self.summary_of(&to)
+    }
+
+    /// A consistent copy of a checklist under a new name (works while it is open), in the same folder.
+    pub fn duplicate(&self, id: &str, name: &str) -> Res<Summary> {
+        let from = self.path_of(id)?;
+        let new_id = self.unique_id(name);
+        let to = self.path_of(&new_id)?;
+        open_ro(&from)?.execute("VACUUM INTO ?1", [to.to_string_lossy()]).map_err(err)?;
+        let c2 = open_rw(&to)?;
+        set_meta(&c2, "name", name)?;
+        set_meta(&c2, "updated", &now_ms().to_string())?;
+        drop(c2);
+        let folder = self.folders()?.m.get(id).cloned();
+        self.file_into(&new_id, folder.as_deref())?;
+        self.summary_of(&to)
+    }
+
+    pub fn delete(&self, id: &str) -> Res<()> {
+        let path = self.path_of(id)?;
+        {
+            let mut g = self.open.lock().unwrap();
+            if g.as_ref().map(|o| o.id == id).unwrap_or(false) {
+                *g = None;
+            }
+        }
+        trash::delete(&path).map_err(err)?;
+        let mut f = self.folders()?;
+        if f.m.remove(id).is_some() {
+            self.set_folders(&f)?;
+        }
+        Ok(())
+    }
+
+    // ---------- export / import ----------
+
+    /// Writes a copy of the open checklist to `dest`. With `json`, the copy gets that checklist
+    /// instead (a fresh copy with progress cleared) and keeps only the media in `keep`.
+    /// `id` names a checklist that is not open (a plain copy from the main menu).
+    pub fn export_copy(&self, id: Option<&str>, dest: &Path, json: Option<&str>, p: Option<&Progress>, keep: Option<&[String]>, clear_log: bool) -> Res<()> {
+        if dest.exists() {
+            std::fs::remove_file(dest).map_err(err)?;
+        }
+        let into = |c: &Connection| c.execute("VACUUM INTO ?1", [dest.to_string_lossy()]).map(|_| ()).map_err(err);
+        match id {
+            Some(id) if self.open_id().as_deref() != Some(id) => into(&open_ro(&self.path_of(id)?)?)?,
+            _ => self.with_open(|o| into(&o.conn))?,
+        }
+        let c = open_rw(dest)?;
+        if let Some(j) = json {
+            c.execute("UPDATE doc SET json=?1 WHERE id=1", [j]).map_err(err)?;
+        }
+        if let Some(p) = p {
+            write_progress(&c, p)?;
+        }
+        if let Some(keep) = keep {
+            let ids: Vec<String> = media_list(&c)?.into_iter().map(|m| m.id).filter(|i| !keep.contains(i)).collect();
+            for id in ids {
+                c.execute("DELETE FROM media WHERE id=?1", [&id]).map_err(err)?;
+            }
+        }
+        if clear_log {
+            c.execute("DELETE FROM log", []).map_err(err)?;
+        }
+        c.execute_batch("VACUUM").map_err(err)
+    }
+
+    /// Copies a .btb file into the save folder (into `folder`) and returns it.
+    pub fn import_file(&self, src: &Path, folder: Option<&str>) -> Res<Summary> {
+        let c = open_ro(src).map_err(|_| "That file is not a ByTheBook checklist".to_string())?;
+        let name: Option<String> = get_meta(&c, "name");
+        let ok: bool = c.query_row("SELECT count(*) FROM doc", [], |r| r.get::<_, i64>(0)).map(|n| n == 1).unwrap_or(false);
+        if !ok {
+            return Err("That file is not a ByTheBook checklist".into());
+        }
+        let name = name.unwrap_or_else(|| src.file_stem().and_then(|s| s.to_str()).unwrap_or("Imported").to_string());
+        let id = self.unique_id(&name);
+        let to = self.path_of(&id)?;
+        c.execute("VACUUM INTO ?1", [to.to_string_lossy()]).map_err(err)?;
+        drop(c);
+        let c2 = open_rw(&to)?;
+        schema(&c2)?;
+        set_meta(&c2, "name", &name)?;
+        set_meta(&c2, "updated", &now_ms().to_string())?;
+        drop(c2);
+        self.file_into(&id, folder)?;
+        self.summary_of(&to)
+    }
+
+    // ---------- folders ----------
+
+    pub fn folders(&self) -> Res<Folders> {
+        match std::fs::read_to_string(self.dir().join(FOLDERS)) {
+            Ok(s) => Ok(serde_json::from_str(&s).unwrap_or_default()),
+            Err(_) => Ok(Folders::default()),
+        }
+    }
+
+    /// Saves the folder list, dropping entries for folders or checklists that no longer exist.
+    pub fn set_folders(&self, f: &Folders) -> Res<Folders> {
+        let mut f = f.clone();
+        let ids: Vec<String> = f.f.iter().map(|x| x.id.clone()).collect();
+        for x in f.f.iter_mut() {
+            if x.parent.as_ref().is_some_and(|p| !ids.contains(p) || *p == x.id) {
+                x.parent = None;
+            }
+        }
+        let dir = self.dir();
+        f.m.retain(|k, v| ids.contains(v) && dir.join(format!("{k}.{EXT}")).exists());
+        let tmp = dir.join(format!("{FOLDERS}.tmp"));
+        std::fs::write(&tmp, serde_json::to_vec_pretty(&f).map_err(err)?).map_err(err)?;
+        std::fs::rename(&tmp, dir.join(FOLDERS)).map_err(err)?;
+        Ok(f)
+    }
+
+    fn file_into(&self, id: &str, folder: Option<&str>) -> Res<()> {
+        let Some(fid) = folder else { return Ok(()) };
+        let mut f = self.folders()?;
+        if f.f.iter().any(|x| x.id == fid) {
+            f.m.insert(id.to_string(), fid.to_string());
+            self.set_folders(&f)?;
+        }
+        Ok(())
+    }
+
+    // ---------- backups ----------
+
+    fn backup_dir(&self, id: &str) -> PathBuf {
+        self.dir().join(BACKUPS).join(id)
+    }
+
+    /// Copies a checklist into Backups/<id>/ and keeps the newest few. Safe while it is open
+    /// (SQLite copies a consistent state; saves wait for it).
+    pub fn backup(&self, id: &str) -> Res<Backup> {
+        let src = self.path_of(id)?;
+        let dir = self.backup_dir(id);
+        std::fs::create_dir_all(&dir).map_err(err)?;
+        let now = now_ms();
+        let dest = dir.join(format!("{}.{EXT}", stamp(now)));
+        let tmp = dir.join("in progress.tmp");
+        let _ = std::fs::remove_file(&tmp);
+        open_ro(&src)?.execute("VACUUM INTO ?1", [tmp.to_string_lossy()]).map_err(err)?;
+        std::fs::rename(&tmp, &dest).map_err(err)?;
+        self.last_backup.lock().unwrap().insert(id.to_string(), now);
+        for old in self.backups(id)?.into_iter().skip(BACKUPS_KEPT) {
+            let _ = std::fs::remove_file(old.path);
+        }
+        Ok(Backup { path: dest.to_string_lossy().into_owned(), at: now, size: std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0) })
+    }
+
+    /// Backups of a checklist, newest first.
+    pub fn backups(&self, id: &str) -> Res<Vec<Backup>> {
+        let mut out = vec![];
+        if let Ok(rd) = std::fs::read_dir(self.backup_dir(id)) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|x| x.to_str()) == Some(EXT) {
+                    let md = e.metadata().map_err(err)?;
+                    out.push(Backup { path: p.to_string_lossy().into_owned(), at: md.modified().map(ms_of).unwrap_or(0), size: md.len() });
+                }
+            }
+        }
+        out.sort_by(|a, b| b.path.cmp(&a.path));
+        Ok(out)
+    }
+
+    /// Restores a backup as a new checklist next to the original, which is never overwritten.
+    pub fn restore(&self, backup: &str) -> Res<Summary> {
+        let p = PathBuf::from(backup);
+        let inside = p.canonicalize().ok().zip(self.dir().join(BACKUPS).canonicalize().ok()).is_some_and(|(a, b)| a.starts_with(b));
+        if !inside {
+            return Err("That is not one of this app's backups".into());
+        }
+        let c = open_ro(&p)?;
+        let name = get_meta(&c, "name").unwrap_or_else(|| "Checklist".into());
+        drop(c);
+        let s = self.import_file(&p, None)?;
+        let when = p.file_stem().and_then(|x| x.to_str()).unwrap_or("").get(..10).unwrap_or("").to_string();
+        self.rename(&s.id, &format!("{name} (restored {when})"))
+    }
+}
+
+fn media_list(conn: &Connection) -> Res<Vec<MediaInfo>> {
+    let mut st = conn.prepare("SELECT id,name,mime,size FROM media ORDER BY added").map_err(err)?;
+    let rows = st
+        .query_map([], |r| Ok(MediaInfo { id: r.get(0)?, name: r.get(1)?, mime: r.get(2)?, size: r.get(3)? }))
+        .map_err(err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(err)
+}
+
+fn log_rows(conn: &Connection) -> Res<Vec<LogEntry>> {
+    let mut st = conn.prepare("SELECT at,who,event,item,detail FROM log ORDER BY id DESC").map_err(err)?;
+    let rows = st
+        .query_map([], |r| Ok(LogEntry { at: r.get(0)?, who: r.get(1)?, event: r.get(2)?, item: r.get(3)?, detail: r.get(4)? }))
+        .map_err(err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prog(name: &str, done: i64) -> Progress {
+        Progress { name: name.into(), done, total: 3 }
+    }
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::new(dir.path().to_path_buf()).unwrap();
+        (dir, s)
+    }
+
+    #[test]
+    fn create_open_save_list_rename_duplicate() {
+        let (_d, s) = store();
+        let a = s.create(r#"{"v":1}"#, &prog("Engine: build/1", 0), None).unwrap();
+        assert_eq!(a.id, "Engine_ build_1");
+        assert_eq!(a.name, "Engine: build/1");
+        let b = s.create("{}", &prog("Engine: build/1", 0), None).unwrap();
+        assert_eq!(b.id, "Engine_ build_1 (2)");
+
+        let o = s.open(&a.id).unwrap();
+        assert_eq!(o.json, r#"{"v":1}"#);
+        s.save(r#"{"v":2}"#, &prog("Engine: build/1", 2)).unwrap();
+        let m = s.add_media("a.png", "image/png", &[1, 2, 3]).unwrap();
+        assert_eq!(s.media(&m.id).unwrap().1, vec![1, 2, 3]);
+        s.log_add(&[LogEntry { at: 0, who: "Sam".into(), event: "check".into(), item: "x".into(), detail: "".into() }])
+            .unwrap();
+        assert_eq!(s.log_list().unwrap().len(), 1);
+
+        let l = s.list().unwrap();
+        assert_eq!(l.len(), 2);
+        let first = l.iter().find(|x| x.id == a.id).unwrap();
+        assert_eq!((first.done, first.total), (2, 3));
+
+        let r = s.rename(&a.id, "Gearbox").unwrap();
+        assert_eq!(r.id, "Gearbox");
+        assert_eq!(s.media(&m.id).unwrap().0, "image/png", "still open after rename");
+
+        let d = s.duplicate("Gearbox", "Gearbox job 2").unwrap();
+        assert_eq!(d.name, "Gearbox job 2");
+        s.close(Some(vec![])).unwrap();
+        let o2 = s.open(&d.id).unwrap();
+        assert_eq!(o2.json, r#"{"v":2}"#);
+        assert_eq!(o2.media.len(), 1, "copy keeps media");
+        assert_eq!(s.log_of("Gearbox").unwrap().len(), 1, "log of a closed checklist");
+        s.close(None).unwrap();
+        let o3 = s.open("Gearbox").unwrap();
+        assert_eq!(o3.media.len(), 0, "close(keep=[]) removed unused media");
+    }
+
+    #[test]
+    fn bad_ids_are_refused() {
+        let (_d, s) = store();
+        assert!(s.path_of("../x").is_err());
+        assert!(s.path_of("a\\b").is_err());
+        assert!(s.open("missing").is_err());
+    }
+
+    #[test]
+    fn folders_follow_rename_duplicate_delete() {
+        let (_d, s) = store();
+        let f = Folders {
+            f: vec![
+                Folder { id: "f1".into(), name: "Bicycle".into(), parent: None },
+                Folder { id: "f2".into(), name: "Tires".into(), parent: Some("f1".into()) },
+                Folder { id: "f3".into(), name: "Orphan".into(), parent: Some("gone".into()) },
+            ],
+            m: HashMap::new(),
+        };
+        let saved = s.set_folders(&f).unwrap();
+        assert_eq!(saved.f[2].parent, None, "parent that does not exist is dropped");
+        let a = s.create("{}", &prog("Front tire", 0), Some("f2")).unwrap();
+        assert_eq!(s.folders().unwrap().m.get(&a.id).map(String::as_str), Some("f2"));
+        let r = s.rename(&a.id, "Rear tire").unwrap();
+        assert_eq!(s.folders().unwrap().m.get(&r.id).map(String::as_str), Some("f2"));
+        let d = s.duplicate(&r.id, "Rear tire 2").unwrap();
+        assert_eq!(s.folders().unwrap().m.get(&d.id).map(String::as_str), Some("f2"), "copy stays in the folder");
+        s.delete(&r.id).ok(); // the Recycle Bin may be unavailable in test environments
+        let mut f2 = s.folders().unwrap();
+        f2.f.retain(|x| x.id != "f2");
+        let saved = s.set_folders(&f2).unwrap();
+        assert!(!saved.m.values().any(|v| v == "f2"), "entries of a deleted folder are dropped");
+    }
+
+    #[test]
+    fn backups_restore_export_import() {
+        let (d, s) = store();
+        let a = s.create(r#"{"n":1}"#, &prog("Job", 1), None).unwrap();
+        s.open(&a.id).unwrap();
+        let due = s.save(r#"{"n":2}"#, &prog("Job", 2)).unwrap();
+        assert_eq!(due.as_deref(), Some("Job"), "first save with no backup on disk is due");
+        let b1 = s.backup(&a.id).unwrap();
+        assert!(s.save(r#"{"n":3}"#, &prog("Job", 2)).unwrap().is_none(), "not due again right away");
+        std::thread::sleep(Duration::from_millis(1100));
+        for _ in 0..3 {
+            s.backup(&a.id).unwrap();
+            std::thread::sleep(Duration::from_millis(1100));
+        }
+        let list = s.backups(&a.id).unwrap();
+        assert_eq!(list.len(), BACKUPS_KEPT);
+        assert!(!list.iter().any(|x| x.path == b1.path), "oldest was removed");
+
+        let m = s.add_media("p.jpg", "image/jpeg", &[9; 10]).unwrap();
+        let dest = d.path().join("out").join("Shared.btb");
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        s.export_copy(None, &dest, Some(r#"{"fresh":true}"#), Some(&prog("Job", 0)), Some(&[]), true).unwrap();
+        let imp = s.import_file(&dest, None).unwrap();
+        assert_eq!(imp.name, "Job");
+        assert_eq!(imp.done, 0);
+        s.close(None).unwrap();
+        let o = s.open(&imp.id).unwrap();
+        assert_eq!(o.json, r#"{"fresh":true}"#);
+        assert!(o.media.iter().all(|x| x.id != m.id), "media not kept was removed");
+        assert!(s.log_list().unwrap().is_empty());
+        s.close(None).unwrap();
+
+        let r = s.restore(&list[0].path).unwrap();
+        assert!(r.name.starts_with("Job (restored "), "{}", r.name);
+        assert!(s.restore(dest.to_str().unwrap()).is_err(), "only files from the Backups folder");
+        assert!(s.import_file(&d.path().join("nope.btb"), None).is_err());
+        let plain = d.path().join("out").join("Plain.btb");
+        s.export_copy(Some(&a.id), &plain, None, None, None, false).unwrap();
+        assert_eq!(s.import_file(&plain, None).unwrap().done, 2, "plain copy of a closed checklist keeps progress");
+    }
+
+    #[test]
+    fn stamps_are_dates() {
+        assert_eq!(stamp(0), "1970-01-01 00-00-00");
+        assert_eq!(stamp(1_797_465_809_000), "2026-12-17 00-03-29");
+    }
+
+    #[test]
+    fn pdf_text_round_trip() {
+        let (_d, s) = store();
+        let a = s.create("{}", &prog("P", 0), None).unwrap();
+        s.open(&a.id).unwrap();
+        s.set_pdf_text("p1", &["one".into(), "two".into()]).unwrap();
+        assert_eq!(s.pdf_text("p1").unwrap(), vec!["one", "two"]);
+        assert!(s.pdf_text("p2").unwrap().is_empty());
+    }
+}

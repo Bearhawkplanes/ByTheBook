@@ -1,0 +1,88 @@
+<script lang="ts">
+  import '../app.css';
+  import { onMount } from 'svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
+  import { getCurrentWebview } from '@tauri-apps/api/webview';
+  import { app } from '$lib/app.svelte';
+  import Home from '$lib/Home.svelte';
+  import Checklist from '$lib/Checklist.svelte';
+  import AskDialog from '$lib/AskDialog.svelte';
+  import ImportDialog from '$lib/ImportDialog.svelte';
+  import LogDialog from '$lib/LogDialog.svelte';
+  import SettingsDialog from '$lib/SettingsDialog.svelte';
+  import Gallery from '$lib/Gallery.svelte';
+  import PhotoViewer from '$lib/PhotoViewer.svelte';
+  import BackupsDialog from '$lib/BackupsDialog.svelte';
+  import ExportDialog from '$lib/ExportDialog.svelte';
+  import PrintView from '$lib/PrintView.svelte';
+  import PdfScreen from '$lib/PdfScreen.svelte';
+  import PictureMenu from '$lib/PictureMenu.svelte';
+  import { theme } from '$lib/theme.svelte';
+  theme.apply();
+
+  onMount(() => {
+    app.refresh();
+    // Save before the window closes.
+    const un = getCurrentWindow().onCloseRequested(async () => { await app.leave(false); });
+    const save = setInterval(() => app.flush(), 60_000);
+    if (app.zoom !== 1) app.setZoom(app.zoom);
+    // Files dragged onto the window from Explorer.
+    const drop = getCurrentWebview().onDragDropEvent((ev) => {
+      const p = ev.payload;
+      if (p.type === 'enter' || p.type === 'over') { if (!app.ask) app.dropHint = app.dropText(); }
+      else if (p.type === 'leave') app.dropHint = null;
+      else if (p.type === 'drop') { app.dropHint = null; if (!app.ask && p.paths.length) app.dropFiles(p.paths); }
+    });
+    return () => { un.then((f) => f()); drop.then((f) => f()); clearInterval(save); };
+  });
+
+  // Ctrl + / Ctrl − / Ctrl 0 zoom the whole window.
+  function key(e: KeyboardEvent) {
+    if (!e.ctrlKey || e.altKey) return;
+    if (e.key === '=' || e.key === '+') { e.preventDefault(); app.setZoom(app.zoom + 0.1); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); app.setZoom(app.zoom - 0.1); }
+    else if (e.key === '0') { e.preventDefault(); app.setZoom(1); }
+  }
+</script>
+
+<svelte:window onkeydown={key} />
+
+<div class="shell">
+{#if app.screen === 'home'}
+  <Home />
+{:else if app.doc}
+  <Checklist />
+{/if}
+
+{#if app.pdfBig && app.doc}<div class="bigpdf"><PdfScreen /></div>{/if}
+{#if app.importOpen}<ImportDialog />{/if}
+{#if app.logOpen}<LogDialog />{/if}
+{#if app.galleryOpen && app.doc}<Gallery />{/if}
+{#if app.viewer}<PhotoViewer />{/if}
+{#if app.settingsOpen}<SettingsDialog />{/if}
+{#if app.backupsFor}<BackupsDialog s={app.backupsFor} />{/if}
+{#if app.exportOpen && app.doc}<ExportDialog />{/if}
+{#if app.ask}<AskDialog ask={app.ask} />{/if}
+{#if app.toast}
+  {#key app.toast.n}<div class="toast" role="status">{app.toast.text}</div>{/key}
+{/if}
+{#if app.dropHint}<div class="drop"><span>{app.dropHint}</span></div>{/if}
+<PictureMenu />
+</div>
+{#if app.printing && app.doc}<PrintView />{/if}
+
+<style>
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+    background: var(--bar); color: var(--bar-ink); padding: 10px 16px; border-radius: var(--radius);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); z-index: 100; max-width: 70vw;
+    animation: up 0.16s ease-out;
+  }
+  .bigpdf { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--sheet); }
+  .drop {
+    position: fixed; inset: 0; z-index: 110; pointer-events: none; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--paper) 55%, transparent); box-shadow: inset 0 0 0 4px var(--accent);
+  }
+  .drop span { background: var(--bar); color: var(--bar-ink); padding: 14px 22px; border-radius: 10px; font-size: 16px; font-weight: 600; box-shadow: 0 10px 40px var(--shadow); }
+  @keyframes up { from { opacity: 0; transform: translate(-50%, 6px); } }
+</style>

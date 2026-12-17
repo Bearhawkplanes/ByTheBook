@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" font-family="Segoe UI, Arial, sans-serif">
+<rect width="800" height="600" fill="#f6f4ef"/>
+<g fill="none" stroke="#22252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M120 420 h560 v60 h-560 Z" fill="#e7e3da"/>
+<path d="M330 420 l40 -40 h60 l40 40" fill="#fff"/>
+<path d="M392 380 v-260 h16 v260" fill="#d9d4c8"/>
+<path d="M330 420 q70 -22 140 0" stroke-width="3"/>
+<path d="M335 410 h130" stroke-width="6"/>
+<path d="M352 330 L448 319 M448 319 L352 308" stroke-width="2.6"/>
+<path d="M352 308 L448 297 M448 297 L352 286" stroke-width="2.6"/>
+<path d="M352 286 L448 275 M448 275 L352 264" stroke-width="2.6"/>
+<path d="M352 264 L448 253 M448 253 L352 242" stroke-width="2.6"/>
+<path d="M352 242 L448 231 M448 231 L352 220" stroke-width="2.6"/>
+<path d="M352 220 L448 209 M448 209 L352 198" stroke-width="2.6"/>
+<path d="M352 198 L448 187 M448 187 L352 176" stroke-width="2.6"/>
+<path d="M352 176 L448 165 M448 165 L352 154" stroke-width="2.6"/>
+<path d="M352 154 L448 143 M448 143 L352 132" stroke-width="2.6"/>
+<rect x="340" y="120" width="120" height="16" rx="4" fill="#d9d4c8"/>
+<rect x="350" y="336" width="100" height="10" fill="#fff"/>
+<g stroke="#c4561c" stroke-width="2.4"><line x1="510" y1="136" x2="510" y2="336"/><line x1="495" y1="136" x2="525" y2="136"/><line x1="495" y1="336" x2="525" y2="336"/></g>
+</g>
+<text x="400" y="70" font-size="26" fill="#22252a" text-anchor="middle" font-weight="600">Valve, spring and retainer: installed height</text>
+<text x="540" y="230" font-size="18" fill="#c4561c" text-anchor="start" font-weight="700">Installed height</text>
+<text x="540" y="256" font-size="16" fill="#55524c" text-anchor="start" font-weight="400">1.700 in (demo value)</text>
+<text x="320" y="130" font-size="16" fill="#22252a" text-anchor="end" font-weight="400">Retainer</text>
+<text x="320" y="350" font-size="16" fill="#22252a" text-anchor="end" font-weight="400">Spring seat</text>
+<text x="300" y="470" font-size="16" fill="#22252a" text-anchor="end" font-weight="400">Valve seat</text>
+<text x="400" y="520" font-size="17" fill="#55524c" text-anchor="middle" font-weight="400">Lap each valve until the seat shows an even grey ring</text>
+<text x="32" y="570" font-size="15" fill="#6b6760">Demo picture · not to scale</text>
+</svg>

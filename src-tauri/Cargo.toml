@@ -1,0 +1,39 @@
+[package]
+name = "bythebook"
+version = "0.1.0"
+description = "ByTheBook: offline step-by-step shop checklists"
+authors = ["Bearhawkplanes"]
+edition = "2024"
+
+[lib]
+name = "bythebook_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+trash = "5"
+dirs = "6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Picture decoding is very slow without optimisation, so optimise libraries in dev builds too.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

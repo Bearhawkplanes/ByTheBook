@@ -1,0 +1,393 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+3 0 obj
+<< /Length 1237 >>
+stream
+2 w 64.0 470.0 484.0 200.0 re S
+BT 0 g /F2 34 Tf 92.0 620.0 Td (DEMO ENGINE) Tj ET 0 g
+BT 0 g /F1 18 Tf 92.0 590.0 Td (Service manual, inline four) Tj ET 0 g
+BT 0 g /F1 12 Tf 92.0 510.0 Td (For the ByTheBook demo checklist) Tj ET 0 g
+1.5 w 150.0 230.0 310.0 150.0 re S
+1.2 w 226.0 305.0 m 226.0 319.4 214.4 331.0 200.0 331.0 c 185.6 331.0 174.0 319.4 174.0 305.0 c 174.0 290.6 185.6 279.0 200.0 279.0 c 214.4 279.0 226.0 290.6 226.0 305.0 c S
+1.2 w 296.0 305.0 m 296.0 319.4 284.4 331.0 270.0 331.0 c 255.6 331.0 244.0 319.4 244.0 305.0 c 244.0 290.6 255.6 279.0 270.0 279.0 c 284.4 279.0 296.0 290.6 296.0 305.0 c S
+1.2 w 366.0 305.0 m 366.0 319.4 354.4 331.0 340.0 331.0 c 325.6 331.0 314.0 319.4 314.0 305.0 c 314.0 290.6 325.6 279.0 340.0 279.0 c 354.4 279.0 366.0 290.6 366.0 305.0 c S
+1.2 w 436.0 305.0 m 436.0 319.4 424.4 331.0 410.0 331.0 c 395.6 331.0 384.0 319.4 384.0 305.0 c 384.0 290.6 395.6 279.0 410.0 279.0 c 424.4 279.0 436.0 290.6 436.0 305.0 c S
+1.2 w 170.0 380.0 270.0 30.0 re S
+BT 0.3 g /F1 10 Tf 64.0 150.0 Td (Demo values only. Made up for the ByTheBook demo: never use them on a real engine.) Tj ET 0 g
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 1) Tj ET 0 g
+endstream
+endobj
+4 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 3 0 R >>
+endobj
+5 0 obj
+<< /Length 1399 >>
+stream
+BT 0 g /F2 20 Tf 64.0 728.0 Td (Contents) Tj ET 0 g
+0 G 1.2 w 64.0 716.0 m 548.0 716.0 l S 0 G
+BT 0 g /F1 13 Tf 64.0 690.0 Td (1  Teardown) Tj ET 0 g
+BT 0 g /F1 13 Tf 528.0 690.0 Td (3) Tj ET 0 g
+0.6 G 0.4 w 264.0 693.0 m 518.0 693.0 l S 0 G
+BT 0 g /F1 13 Tf 64.0 664.0 Td (2  Block inspection) Tj ET 0 g
+BT 0 g /F1 13 Tf 528.0 664.0 Td (4) Tj ET 0 g
+0.6 G 0.4 w 264.0 667.0 m 518.0 667.0 l S 0 G
+BT 0 g /F1 13 Tf 64.0 638.0 Td (3  Crankshaft) Tj ET 0 g
+BT 0 g /F1 13 Tf 528.0 638.0 Td (5) Tj ET 0 g
+0.6 G 0.4 w 264.0 641.0 m 518.0 641.0 l S 0 G
+BT 0 g /F1 13 Tf 64.0 612.0 Td (4  Pistons and rods) Tj ET 0 g
+BT 0 g /F1 13 Tf 528.0 612.0 Td (6) Tj ET 0 g
+0.6 G 0.4 w 264.0 615.0 m 518.0 615.0 l S 0 G
+BT 0 g /F1 13 Tf 64.0 586.0 Td (5  Cylinder head) Tj ET 0 g
+BT 0 g /F1 13 Tf 528.0 586.0 Td (7) Tj ET 0 g
+0.6 G 0.4 w 264.0 589.0 m 518.0 589.0 l S 0 G
+BT 0 g /F1 13 Tf 64.0 560.0 Td (6  Torque specifications) Tj ET 0 g
+BT 0 g /F1 13 Tf 528.0 560.0 Td (8) Tj ET 0 g
+0.6 G 0.4 w 264.0 563.0 m 518.0 563.0 l S 0 G
+BT 0 g /F1 13 Tf 64.0 534.0 Td (7  First start) Tj ET 0 g
+BT 0 g /F1 13 Tf 528.0 534.0 Td (9) Tj ET 0 g
+0.6 G 0.4 w 264.0 537.0 m 518.0 537.0 l S 0 G
+BT 0 g /F1 10 Tf 64.0 488.0 Td (Demo values only. Made up for the ByTheBook demo: never use them on a real engine.) Tj ET 0 g
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 2) Tj ET 0 g
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 1617 >>
+stream
+BT 0 g /F2 20 Tf 64.0 728.0 Td (1  Teardown) Tj ET 0 g
+0 G 1.2 w 64.0 716.0 m 548.0 716.0 l S 0 G
+BT 0 g /F1 11 Tf 64.0 690.0 Td (Drain the oil and coolant before removing anything. Fit the engine to a stand that holds) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 675.0 Td (it at the rear block face, so the crankshaft can be turned during assembly.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 652.0 Td (Remove the intake and exhaust manifolds, the water pump and the accessory brackets. Bag) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 637.0 Td (and label the fasteners of each part as it comes off: most bolts on this engine are the) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 622.0 Td (same thread but different lengths.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 599.0 Td (Loosen the cylinder head bolts in the reverse of the tightening sequence on page 8, a) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 584.0 Td (half turn at a time, then lift the head straight up. Do not pry between the head and the) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 569.0 Td (block.) Tj ET 0 g
+BT 0 g /F2 13 Tf 64.0 540.0 Td (Before you start) Tj ET 0 g
+0.8 w 64.0 518.0 10.0 10.0 re S
+BT 0 g /F1 11 Tf 82.0 520.0 Td (Engine stand rated for the engine weight) Tj ET 0 g
+0.8 w 64.0 498.0 10.0 10.0 re S
+BT 0 g /F1 11 Tf 82.0 500.0 Td (Drain pans for oil and coolant) Tj ET 0 g
+0.8 w 64.0 478.0 10.0 10.0 re S
+BT 0 g /F1 11 Tf 82.0 480.0 Td (Bags and a marker for fasteners) Tj ET 0 g
+0.8 w 64.0 458.0 10.0 10.0 re S
+BT 0 g /F1 11 Tf 82.0 460.0 Td (Camera or phone for photos of hose routing) Tj ET 0 g
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 3) Tj ET 0 g
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 2924 >>
+stream
+BT 0 g /F2 20 Tf 64.0 728.0 Td (2  Block inspection) Tj ET 0 g
+0 G 1.2 w 64.0 716.0 m 548.0 716.0 l S 0 G
+BT 0 g /F1 11 Tf 64.0 690.0 Td (Clean the block in a hot tank or parts washer and blow out every oil gallery. Remove the) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 675.0 Td (gallery plugs first so the passages can be brushed through.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 652.0 Td (Check the deck for flatness with a straightedge and feeler gauge, lengthwise, across and) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 637.0 Td (on both diagonals. Measure each bore at the top, middle and bottom of ring travel, in) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 622.0 Td (line with and across the crankshaft.) Tj ET 0 g
+0.9 g 64.0 586.0 480.0 22.0 re f 0 g
+0.5 w 64.0 586.0 480.0 22.0 re S
+BT 0 g /F2 10.5 Tf 70.0 593.0 Td (Check) Tj ET 0 g
+BT 0 g /F2 10.5 Tf 240.0 593.0 Td (Limit \(demo\)) Tj ET 0 g
+BT 0 g /F2 10.5 Tf 400.0 593.0 Td (If over) Tj ET 0 g
+0.5 G 0.5 w 64.0 586.0 m 544.0 586.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 571.0 Td (Deck flatness) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 571.0 Td (0.004 in over length) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 400.0 571.0 Td (Machine the deck) Tj ET 0 g
+0.5 G 0.5 w 64.0 564.0 m 544.0 564.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 549.0 Td (Bore taper) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 549.0 Td (0.002 in max) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 400.0 549.0 Td (Hone or bore) Tj ET 0 g
+0.5 G 0.5 w 64.0 542.0 m 544.0 542.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 527.0 Td (Bore out-of-round) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 527.0 Td (0.0015 in max) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 400.0 527.0 Td (Hone or bore) Tj ET 0 g
+0.5 G 0.5 w 64.0 520.0 m 544.0 520.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 505.0 Td (Core plug bore) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 505.0 Td (1-5/8 in) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 400.0 505.0 Td (Clean, new plugs) Tj ET 0 g
+0.5 G 0.5 w 64.0 498.0 m 544.0 498.0 l S 0 G
+1.4 w 104.0 317.0 400.0 130.0 re S
+1 w 198.0 382.0 m 198.0 400.8 182.8 416.0 164.0 416.0 c 145.2 416.0 130.0 400.8 130.0 382.0 c 130.0 363.2 145.2 348.0 164.0 348.0 c 182.8 348.0 198.0 363.2 198.0 382.0 c S
+1 w 293.0 382.0 m 293.0 400.8 277.8 416.0 259.0 416.0 c 240.2 416.0 225.0 400.8 225.0 382.0 c 225.0 363.2 240.2 348.0 259.0 348.0 c 277.8 348.0 293.0 363.2 293.0 382.0 c S
+1 w 388.0 382.0 m 388.0 400.8 372.8 416.0 354.0 416.0 c 335.2 416.0 320.0 400.8 320.0 382.0 c 320.0 363.2 335.2 348.0 354.0 348.0 c 372.8 348.0 388.0 363.2 388.0 382.0 c S
+1 w 483.0 382.0 m 483.0 400.8 467.8 416.0 449.0 416.0 c 430.2 416.0 415.0 400.8 415.0 382.0 c 415.0 363.2 430.2 348.0 449.0 348.0 c 467.8 348.0 483.0 363.2 483.0 382.0 c S
+0.4 G 2 w 104.0 447.0 m 504.0 317.0 l S 0 G
+0.4 G 2 w 104.0 317.0 m 504.0 447.0 l S 0 G
+0.4 G 2 w 104.0 382.0 m 504.0 382.0 l S 0 G
+BT 0.3 g /F1 10 Tf 104.0 295.0 Td (Figure 2-1  Straightedge positions on the deck) Tj ET 0 g
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 4) Tj ET 0 g
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Length 1766 >>
+stream
+BT 0 g /F2 20 Tf 64.0 728.0 Td (3  Crankshaft) Tj ET 0 g
+0 G 1.2 w 64.0 716.0 m 548.0 716.0 l S 0 G
+BT 0 g /F1 11 Tf 64.0 690.0 Td (Measure every main and rod journal with a micrometer in two directions. Fit new main) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 675.0 Td (bearings and oil the bearing faces with assembly lube, never the backs.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 652.0 Td (Lay the crankshaft in, fit the main caps with the arrows toward the front, and tighten) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 637.0 Td (the cap bolts in three stages to the value on page 8. Turn the crank by hand after each) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 622.0 Td (cap: it should turn smoothly with no tight spots.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 599.0 Td (Check end play with a dial indicator on the crank nose, prying the crank fully forward) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 584.0 Td (and back. Demo range: 0.002 to 0.007 in.) Tj ET 0 g
+0.5 G 1 w 74.0 491.0 m 538.0 491.0 l S 0 G
+1.2 w 84.0 475.0 30.0 32.0 re S
+1.2 w 184.0 475.0 30.0 32.0 re S
+1.2 w 284.0 475.0 30.0 32.0 re S
+1.2 w 384.0 475.0 30.0 32.0 re S
+1.2 w 484.0 475.0 30.0 32.0 re S
+1.2 w 126.0 501.0 26.0 24.0 re S
+0 G 1 w 114.0 491.0 m 126.0 513.0 l S 0 G
+1.2 w 226.0 457.0 26.0 24.0 re S
+0 G 1 w 214.0 491.0 m 226.0 469.0 l S 0 G
+1.2 w 326.0 457.0 26.0 24.0 re S
+0 G 1 w 314.0 491.0 m 326.0 469.0 l S 0 G
+1.2 w 426.0 501.0 26.0 24.0 re S
+0 G 1 w 414.0 491.0 m 426.0 513.0 l S 0 G
+BT 0 g /F1 10 Tf 84.0 451.0 Td (Main journals \(5\)) Tj ET 0 g
+BT 0 g /F1 10 Tf 314.0 535.0 Td (Rod journals \(4\)) Tj ET 0 g
+BT 0.3 g /F1 10 Tf 64.0 421.0 Td (Figure 3-1  Crankshaft journals. The thrust bearing is on main #3.) Tj ET 0 g
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 5) Tj ET 0 g
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 11 0 R >>
+endobj
+13 0 obj
+<< /Length 1489 >>
+stream
+BT 0 g /F2 20 Tf 64.0 728.0 Td (4  Pistons and rods) Tj ET 0 g
+0 G 1.2 w 64.0 716.0 m 548.0 716.0 l S 0 G
+BT 0 g /F1 11 Tf 64.0 690.0 Td (Check each ring end gap in its own bore, pushed square with a piston. Stagger the gaps) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 675.0 Td (on the piston as in figure 4-1 so they do not line up.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 652.0 Td (Oil the bore and the rings, fit a ring compressor and tap the piston in with a hammer) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 637.0 Td (handle, guiding the rod so it does not touch the crank journal. Tighten the rod caps to) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 622.0 Td (the value on page 8.) Tj ET 0 g
+1.5 w 290.0 477.0 m 290.0 526.7 249.7 567.0 200.0 567.0 c 150.3 567.0 110.0 526.7 110.0 477.0 c 110.0 427.3 150.3 387.0 200.0 387.0 c 249.7 387.0 290.0 427.3 290.0 477.0 c S
+0 G 1.2 w 200.0 567.0 m 200.0 597.0 l S 0 G
+BT 0 g /F1 10 Tf 200.0 605.0 Td (Top ring) Tj ET 0 g
+0 G 1.2 w 200.0 387.0 m 200.0 357.0 l S 0 G
+BT 0 g /F1 10 Tf 160.0 349.0 Td (Second ring) Tj ET 0 g
+0 G 1.2 w 277.9 522.0 m 303.9 537.0 l S 0 G
+BT 0 g /F1 10 Tf 310.9 541.0 Td (Oil rail) Tj ET 0 g
+0 G 1.2 w 122.1 522.0 m 96.1 537.0 l S 0 G
+BT 0 g /F1 10 Tf 49.1 541.0 Td (Oil rail) Tj ET 0 g
+BT 0 g /F2 9 Tf 182.0 473.0 Td (FRONT) Tj ET 0 g
+BT 0.3 g /F1 10 Tf 64.0 327.0 Td (Figure 4-1  Ring gap positions, seen from the top of the piston) Tj ET 0 g
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 6) Tj ET 0 g
+endstream
+endobj
+14 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 13 0 R >>
+endobj
+15 0 obj
+<< /Length 1594 >>
+stream
+BT 0 g /F2 20 Tf 64.0 728.0 Td (5  Cylinder head) Tj ET 0 g
+0 G 1.2 w 64.0 716.0 m 548.0 716.0 l S 0 G
+BT 0 g /F1 11 Tf 64.0 690.0 Td (Lap each valve to its seat until there is an even grey ring all the way round. Clean all) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 675.0 Td (lapping compound off before assembly.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 652.0 Td (Measure the installed spring height from the spring seat to the underside of the) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 637.0 Td (retainer. Demo value: 1.700 in. Shim springs that are taller.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 614.0 Td (Clean the block deck and the head face with a plastic scraper. Fit a new head gasket) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 599.0 Td (dry, with the marked side up.) Tj ET 0 g
+0.9 g 64.0 565.0 420.0 22.0 re f 0 g
+0.5 w 64.0 565.0 420.0 22.0 re S
+BT 0 g /F2 10.5 Tf 70.0 572.0 Td (Part) Tj ET 0 g
+BT 0 g /F2 10.5 Tf 330.0 572.0 Td (Demo value) Tj ET 0 g
+0.5 G 0.5 w 64.0 565.0 m 484.0 565.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 550.0 Td (Valve lash, intake \(cold\)) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 330.0 550.0 Td (0.010 in) Tj ET 0 g
+0.5 G 0.5 w 64.0 543.0 m 484.0 543.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 528.0 Td (Valve lash, exhaust \(cold\)) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 330.0 528.0 Td (0.012 in) Tj ET 0 g
+0.5 G 0.5 w 64.0 521.0 m 484.0 521.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 506.0 Td (Installed spring height) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 330.0 506.0 Td (1.700 in) Tj ET 0 g
+0.5 G 0.5 w 64.0 499.0 m 484.0 499.0 l S 0 G
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 7) Tj ET 0 g
+endstream
+endobj
+16 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 15 0 R >>
+endobj
+17 0 obj
+<< /Length 5029 >>
+stream
+BT 0 g /F2 20 Tf 64.0 728.0 Td (6  Torque specifications) Tj ET 0 g
+0 G 1.2 w 64.0 716.0 m 548.0 716.0 l S 0 G
+BT 0 g /F1 11 Tf 64.0 690.0 Td (Clean and oil all threads. Tighten in stages, in the order shown. All values are demo) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 675.0 Td (values.) Tj ET 0 g
+0.9 g 64.0 641.0 480.0 22.0 re f 0 g
+0.5 w 64.0 641.0 480.0 22.0 re S
+BT 0 g /F2 10.5 Tf 70.0 648.0 Td (Fastener) Tj ET 0 g
+BT 0 g /F2 10.5 Tf 240.0 648.0 Td (Torque \(demo\)) Tj ET 0 g
+BT 0 g /F2 10.5 Tf 360.0 648.0 Td (Notes) Tj ET 0 g
+0.5 G 0.5 w 64.0 641.0 m 544.0 641.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 626.0 Td (Main cap bolts) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 626.0 Td (65 ft-lb) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 360.0 626.0 Td (3 stages: 20 / 45 / 65) Tj ET 0 g
+0.5 G 0.5 w 64.0 619.0 m 544.0 619.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 604.0 Td (Rod cap nuts) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 604.0 Td (45 ft-lb) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 360.0 604.0 Td (2 stages) Tj ET 0 g
+0.5 G 0.5 w 64.0 597.0 m 544.0 597.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 582.0 Td (Cylinder head bolts) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 582.0 Td (85 ft-lb) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 360.0 582.0 Td (3 stages: 30 / 60 / 85) Tj ET 0 g
+0.5 G 0.5 w 64.0 575.0 m 544.0 575.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 560.0 Td (Oil pan bolts) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 560.0 Td (10 ft-lb) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 360.0 560.0 Td (Center outward) Tj ET 0 g
+0.5 G 0.5 w 64.0 553.0 m 544.0 553.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 538.0 Td (Intake manifold) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 538.0 Td (22 ft-lb) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 360.0 538.0 Td () Tj ET 0 g
+0.5 G 0.5 w 64.0 531.0 m 544.0 531.0 l S 0 G
+BT 0 g /F1 10.5 Tf 70.0 516.0 Td (Cover plate screws) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 240.0 516.0 Td (25 in-lb) Tj ET 0 g
+BT 0 g /F1 10.5 Tf 360.0 516.0 Td (Cross pattern) Tj ET 0 g
+0.5 G 0.5 w 64.0 509.0 m 544.0 509.0 l S 0 G
+1.4 w 104.0 308.0 400.0 150.0 re S
+0.8 w 194.0 383.0 m 194.0 399.6 180.6 413.0 164.0 413.0 c 147.4 413.0 134.0 399.6 134.0 383.0 c 134.0 366.4 147.4 353.0 164.0 353.0 c 180.6 353.0 194.0 366.4 194.0 383.0 c S
+0.8 w 289.0 383.0 m 289.0 399.6 275.6 413.0 259.0 413.0 c 242.4 413.0 229.0 399.6 229.0 383.0 c 229.0 366.4 242.4 353.0 259.0 353.0 c 275.6 353.0 289.0 366.4 289.0 383.0 c S
+0.8 w 384.0 383.0 m 384.0 399.6 370.6 413.0 354.0 413.0 c 337.4 413.0 324.0 399.6 324.0 383.0 c 324.0 366.4 337.4 353.0 354.0 353.0 c 370.6 353.0 384.0 366.4 384.0 383.0 c S
+0.8 w 479.0 383.0 m 479.0 399.6 465.6 413.0 449.0 413.0 c 432.4 413.0 419.0 399.6 419.0 383.0 c 419.0 366.4 432.4 353.0 449.0 353.0 c 465.6 353.0 479.0 366.4 479.0 383.0 c S
+1 w 313.0 328.0 m 313.0 333.5 308.5 338.0 303.0 338.0 c 297.5 338.0 293.0 333.5 293.0 328.0 c 293.0 322.5 297.5 318.0 303.0 318.0 c 308.5 318.0 313.0 322.5 313.0 328.0 c S
+BT 0 g /F2 10 Tf 300.0 324.0 Td (1) Tj ET 0 g
+1 w 221.0 328.0 m 221.0 333.5 216.5 338.0 211.0 338.0 c 205.5 338.0 201.0 333.5 201.0 328.0 c 201.0 322.5 205.5 318.0 211.0 318.0 c 216.5 318.0 221.0 322.5 221.0 328.0 c S
+BT 0 g /F2 10 Tf 208.0 324.0 Td (2) Tj ET 0 g
+1 w 405.0 328.0 m 405.0 333.5 400.5 338.0 395.0 338.0 c 389.5 338.0 385.0 333.5 385.0 328.0 c 385.0 322.5 389.5 318.0 395.0 318.0 c 400.5 318.0 405.0 322.5 405.0 328.0 c S
+BT 0 g /F2 10 Tf 392.0 324.0 Td (3) Tj ET 0 g
+1 w 129.0 328.0 m 129.0 333.5 124.5 338.0 119.0 338.0 c 113.5 338.0 109.0 333.5 109.0 328.0 c 109.0 322.5 113.5 318.0 119.0 318.0 c 124.5 318.0 129.0 322.5 129.0 328.0 c S
+BT 0 g /F2 10 Tf 116.0 324.0 Td (4) Tj ET 0 g
+1 w 497.0 328.0 m 497.0 333.5 492.5 338.0 487.0 338.0 c 481.5 338.0 477.0 333.5 477.0 328.0 c 477.0 322.5 481.5 318.0 487.0 318.0 c 492.5 318.0 497.0 322.5 497.0 328.0 c S
+BT 0 g /F2 10 Tf 484.0 324.0 Td (5) Tj ET 0 g
+1 w 313.0 438.0 m 313.0 443.5 308.5 448.0 303.0 448.0 c 297.5 448.0 293.0 443.5 293.0 438.0 c 293.0 432.5 297.5 428.0 303.0 428.0 c 308.5 428.0 313.0 432.5 313.0 438.0 c S
+BT 0 g /F2 10 Tf 300.0 434.0 Td (6) Tj ET 0 g
+1 w 221.0 438.0 m 221.0 443.5 216.5 448.0 211.0 448.0 c 205.5 448.0 201.0 443.5 201.0 438.0 c 201.0 432.5 205.5 428.0 211.0 428.0 c 216.5 428.0 221.0 432.5 221.0 438.0 c S
+BT 0 g /F2 10 Tf 208.0 434.0 Td (7) Tj ET 0 g
+1 w 405.0 438.0 m 405.0 443.5 400.5 448.0 395.0 448.0 c 389.5 448.0 385.0 443.5 385.0 438.0 c 385.0 432.5 389.5 428.0 395.0 428.0 c 400.5 428.0 405.0 432.5 405.0 438.0 c S
+BT 0 g /F2 10 Tf 392.0 434.0 Td (8) Tj ET 0 g
+1 w 129.0 438.0 m 129.0 443.5 124.5 448.0 119.0 448.0 c 113.5 448.0 109.0 443.5 109.0 438.0 c 109.0 432.5 113.5 428.0 119.0 428.0 c 124.5 428.0 129.0 432.5 129.0 438.0 c S
+BT 0 g /F2 10 Tf 116.0 434.0 Td (9) Tj ET 0 g
+1 w 497.0 438.0 m 497.0 443.5 492.5 448.0 487.0 448.0 c 481.5 448.0 477.0 443.5 477.0 438.0 c 477.0 432.5 481.5 428.0 487.0 428.0 c 492.5 428.0 497.0 432.5 497.0 438.0 c S
+BT 0 g /F2 10 Tf 481.0 434.0 Td (10) Tj ET 0 g
+BT 0.3 g /F1 10 Tf 104.0 286.0 Td (Figure 6-1  Cylinder head bolt sequence, front at the left) Tj ET 0 g
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 8) Tj ET 0 g
+endstream
+endobj
+18 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 17 0 R >>
+endobj
+19 0 obj
+<< /Length 1070 >>
+stream
+BT 0 g /F2 20 Tf 64.0 728.0 Td (7  First start) Tj ET 0 g
+0 G 1.2 w 64.0 716.0 m 548.0 716.0 l S 0 G
+BT 0 g /F1 11 Tf 64.0 690.0 Td (Prime the oil system before the first start: turn the oil pump with a priming tool until) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 675.0 Td (oil comes out of every rocker, and the gauge shows pressure.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 652.0 Td (Fill the coolant and oil, check for leaks, then start the engine and hold a fast idle) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 637.0 Td (for the first minutes. Watch the oil pressure and temperature, and stop at once if) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 622.0 Td (either looks wrong.) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 599.0 Td (After the first run, let it cool, check the fluids again and look for leaks at every) Tj ET 0 g
+BT 0 g /F1 11 Tf 64.0 584.0 Td (gasket.) Tj ET 0 g
+BT 0 g /F1 10 Tf 64.0 531.0 Td (Demo values only. Made up for the ByTheBook demo: never use them on a real engine.) Tj ET 0 g
+BT 0.45 g /F1 9 Tf 64 34 Td (Demo engine service manual) Tj ET BT 0.45 g /F1 9 Tf 518 34 Td (Page 9) Tj ET 0 g
+endstream
+endobj
+20 0 obj
+<< /Type /Page /Parent 21 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> /Contents 19 0 R >>
+endobj
+21 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R 12 0 R 14 0 R 16 0 R 18 0 R 20 0 R] /Count 9 >>
+endobj
+22 0 obj
+<< /Type /Outlines /First 23 0 R /Last 30 0 R /Count 8 >>
+endobj
+23 0 obj
+<< /Title (Contents) /Parent 22 0 R /Next 24 0 R /Dest [6 0 R /Fit] >>
+endobj
+24 0 obj
+<< /Title (1  Teardown) /Parent 22 0 R /Prev 23 0 R /Next 25 0 R /Dest [8 0 R /Fit] >>
+endobj
+25 0 obj
+<< /Title (2  Block inspection) /Parent 22 0 R /Prev 24 0 R /Next 26 0 R /Dest [10 0 R /Fit] >>
+endobj
+26 0 obj
+<< /Title (3  Crankshaft) /Parent 22 0 R /Prev 25 0 R /Next 27 0 R /Dest [12 0 R /Fit] >>
+endobj
+27 0 obj
+<< /Title (4  Pistons and rods) /Parent 22 0 R /Prev 26 0 R /Next 28 0 R /Dest [14 0 R /Fit] >>
+endobj
+28 0 obj
+<< /Title (5  Cylinder head) /Parent 22 0 R /Prev 27 0 R /Next 29 0 R /Dest [16 0 R /Fit] >>
+endobj
+29 0 obj
+<< /Title (6  Torque specifications) /Parent 22 0 R /Prev 28 0 R /Next 30 0 R /Dest [18 0 R /Fit] >>
+endobj
+30 0 obj
+<< /Title (7  First start) /Parent 22 0 R /Prev 29 0 R /Dest [20 0 R /Fit] >>
+endobj
+31 0 obj
+<< /Type /Catalog /Pages 21 0 R /Outlines 22 0 R /PageMode /UseOutlines >>
+endobj
+32 0 obj
+<< /Title (Demo engine service manual) /Producer (ByTheBook demo) >>
+endobj
+xref
+0 33
+0000000000 65535 f 
+0000000015 00000 n 
+0000000112 00000 n 
+0000000214 00000 n 
+0000001503 00000 n 
+0000001640 00000 n 
+0000003091 00000 n 
+0000003228 00000 n 
+0000004897 00000 n 
+0000005034 00000 n 
+0000008010 00000 n 
+0000008148 00000 n 
+0000009967 00000 n 
+0000010106 00000 n 
+0000011648 00000 n 
+0000011787 00000 n 
+0000013434 00000 n 
+0000013573 00000 n 
+0000018655 00000 n 
+0000018794 00000 n 
+0000019917 00000 n 
+0000020056 00000 n 
+0000020168 00000 n 
+0000020242 00000 n 
+0000020329 00000 n 
+0000020432 00000 n 
+0000020544 00000 n 
+0000020650 00000 n 
+0000020762 00000 n 
+0000020871 00000 n 
+0000020988 00000 n 
+0000021082 00000 n 
+0000021173 00000 n 
+trailer
+<< /Size 33 /Root 31 0 R /Info 32 0 R >>
+startxref
+21258
+%%EOF

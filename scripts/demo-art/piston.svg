@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600" font-family="Segoe UI, Arial, sans-serif">
+<rect width="800" height="600" fill="#f6f4ef"/>
+<g fill="none" stroke="#22252a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M120 130 h200 v150 q0 20 -20 20 h-160 q-20 0 -20 -20 Z" fill="#e7e3da"/>
+<line x1="120" y1="160" x2="320" y2="160" stroke-width="3"/>
+<line x1="120" y1="182" x2="320" y2="182" stroke-width="3"/>
+<line x1="120" y1="204" x2="320" y2="204" stroke-width="3"/>
+<circle cx="220" cy="245" r="22" fill="#fff"/>
+<path d="M205 245 L185 470 h70 L235 245" fill="#d9d4c8"/>
+<circle cx="220" cy="500" r="48" fill="#fff"/>
+<line x1="160" y1="500" x2="280" y2="500" stroke-dasharray="8 6" stroke-width="1.4"/>
+<rect x="168" y="535" width="14" height="22"/><rect x="258" y="535" width="14" height="22"/>
+<circle cx="560" cy="320" r="150" fill="#fff"/>
+<circle cx="560" cy="320" r="128" stroke-width="1.2" stroke="#8a8780"/>
+<line x1="560" y1="200" x2="560" y2="142" stroke="#c4561c" stroke-width="5"/>
+<line x1="560" y1="440" x2="560" y2="498" stroke="#c4561c" stroke-width="5"/>
+<line x1="664" y1="260" x2="714" y2="231" stroke="#c4561c" stroke-width="5"/>
+<line x1="456" y1="260" x2="406" y2="231" stroke="#c4561c" stroke-width="5"/>
+</g>
+<text x="400" y="70" font-size="26" fill="#22252a" text-anchor="middle" font-weight="600">Piston, rod and ring gap positions</text>
+<text x="220" y="115" font-size="15" fill="#55524c" text-anchor="middle" font-weight="400">Ring grooves: top, 2nd, oil</text>
+<text x="560" y="326" font-size="18" fill="#22252a" text-anchor="middle" font-weight="700">FRONT</text>
+<text x="560" y="556" font-size="16" fill="#55524c" text-anchor="middle" font-weight="400">Gaps seen from the top of the piston</text>
+<text x="560" y="128" font-size="16" fill="#c4561c" text-anchor="middle" font-weight="700">Top ring</text>
+<text x="560" y="524" font-size="16" fill="#c4561c" text-anchor="middle" font-weight="700">2nd ring</text>
+<text x="731" y="227" font-size="16" fill="#c4561c" text-anchor="middle" font-weight="700">Oil rail</text>
+<text x="389" y="227" font-size="16" fill="#c4561c" text-anchor="middle" font-weight="700">Oil rail</text>
+<text x="32" y="570" font-size="15" fill="#6b6760">Demo picture · not to scale</text>
+</svg>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ByTheBook</title>
+    <script>
+      // Pick light or dark before anything is drawn (no white flash). theme.svelte.ts does the rest.
+      try {
+        var t = JSON.parse(localStorage.getItem('btb.theme') || '{}'), m = t.mode || 'dark';
+        if (m === 'system') m = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = m;
+      } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+    </script>
+    %sveltekit.head%
+  </head>
+  <body>
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>
