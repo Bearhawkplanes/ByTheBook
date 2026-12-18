@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   // Right side: details, pictures and the PDF manual for the selected line.
   import { app, type Tab } from './app.svelte';
-  import { api, mediaUrl } from './api';
+  import { api, mediaUrl, thumbUrl } from './api';
   import { fmtTime } from './model';
   import type { PhotoRef } from './app.svelte';
   import Icon from './Icon.svelte';
@@ -280,7 +280,7 @@
         {#if it.media.length > 1}
           <div class="strip">
             {#each it.media as mm, i (mm.id)}
-              <button class:on={i === pic} onclick={() => (pic = i)}>{#if mm.kind === 'video'}<span class="vt"><Icon name="video" size={20} /></span>{:else}<img src={mediaUrl(mm.id)} alt="" loading="lazy" data-media={mm.id} data-name={mm.name} />{/if}</button>
+              <button class:on={i === pic} onclick={() => (pic = i)}>{#if mm.kind === 'video'}<span class="vt"><Icon name="video" size={20} /></span>{:else}<img src={thumbUrl(mm.id)} alt="" loading="lazy" data-media={mm.id} data-name={mm.name} />{/if}</button>
             {/each}
           </div>
         {/if}

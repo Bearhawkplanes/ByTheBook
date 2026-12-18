@@ -1,6 +1,7 @@
 <script lang="ts">
   import '../app.css';
   import { onMount } from 'svelte';
+  import { invoke } from '@tauri-apps/api/core';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
   import { app } from '$lib/app.svelte';
@@ -20,11 +21,14 @@
   import PictureMenu from '$lib/PictureMenu.svelte';
   import KeysDialog from '$lib/KeysDialog.svelte';
   import PeopleDialog from '$lib/PeopleDialog.svelte';
+  import Busy from '$lib/Busy.svelte';
   import { theme } from '$lib/theme.svelte';
   theme.apply();
 
   onMount(() => {
     app.refresh();
+    // Stress run (only when the app was started for one).
+    invoke<boolean>('stress_info').then((on) => { if (on) import('$lib/stress').then((m) => m.stressRun()); }).catch(() => {});
     // Save before the window closes.
     const un = getCurrentWindow().onCloseRequested(async () => { await app.leave(false); });
     const save = setInterval(() => app.flush(), 60_000);
@@ -68,6 +72,7 @@
 {#if app.exportOpen && app.doc}<ExportDialog />{/if}
 {#if app.keysOpen}<KeysDialog />{/if}
 {#if app.peopleOpen}<PeopleDialog />{/if}
+<Busy />
 {#if app.ask}<AskDialog ask={app.ask} />{/if}
 {#if app.toast}
   {#key app.toast.n}<div class="toast" role="status">{app.toast.text}</div>{/key}

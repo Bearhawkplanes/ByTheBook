@@ -33,6 +33,12 @@ fn jpeg(img: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A small JPEG preview (THUMB_SIDE) of a picture, for strips and grids. None when it is not a picture.
+pub fn preview(data: &[u8]) -> Option<Vec<u8>> {
+    let (img, _, _) = decode(data)?;
+    jpeg(&img.thumbnail(THUMB_SIDE, THUMB_SIDE), 80)
+}
+
 /// `shrink`: make big pictures smaller. `thumb`: also return a small JPEG preview.
 /// Anything that cannot be read as a picture is passed through unchanged.
 pub fn process(data: Vec<u8>, shrink: bool, thumb: bool) -> Processed {

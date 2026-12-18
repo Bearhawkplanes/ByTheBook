@@ -22,7 +22,12 @@
   });
   const close = () => { app.logOpen = false; app.logFor = null; };
 
-  const when = (ms: number) => new Date(ms).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const fmt = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const when = (ms: number) => fmt.format(ms);
+  // A long log is drawn 300 rows at a time (searching and saving still cover all of it).
+  const PAGE = 300;
+  let limit = $state(PAGE);
+  $effect(() => { q; who; ev; limit = PAGE; });
 
   /** The rows shown, as a CSV file that opens in Excel. */
   async function saveCsv() {
@@ -56,13 +61,16 @@
       <button class="btn ghost" aria-label="Close" onclick={close}><Icon name="x" /></button>
     </header>
     <div class="tbl">
-      {#each shown as r, i (i)}
+      {#each shown.slice(0, limit) as r, i (i)}
         <div class="r"><span class="muted">{when(r.at)}</span><b>{r.who || '—'}</b><span class="ev">{r.event}</span><span>{r.item}{#if r.detail} <i class="muted">{r.detail}</i>{/if}</span></div>
       {:else}
         <p class="muted">{rows.length ? 'Nothing matches.' : 'Nothing recorded yet.'}</p>
       {/each}
+      {#if shown.length > limit}
+        <button class="btn more" onclick={() => (limit += PAGE * 3)}>Show more ({(shown.length - limit).toLocaleString()} older)</button>
+      {/if}
     </div>
-    <footer class="muted">{shown.length} of {rows.length} entries</footer>
+    <footer class="muted">{shown.length.toLocaleString()} of {rows.length.toLocaleString()} entries</footer>
   </div>
 </div>
 
@@ -77,6 +85,7 @@
   .tbl { flex: 1; overflow: auto; padding: 4px 18px 18px; }
   .r { display: grid; grid-template-columns: 190px 120px 140px 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 13.5px; }
   .ev { color: var(--ink-2); }
+  .more { margin: 14px auto 0; display: flex; }
   i { font-style: normal; }
   footer { padding: 8px 18px; border-top: 1px solid var(--rule); font-size: 12.5px; }
 </style>

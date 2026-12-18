@@ -65,5 +65,7 @@ export const api = {
 
 /** URL that shows a picture of the open checklist (served by the `media` protocol). */
 export const mediaUrl = (id: string) => convertFileSrc(id, 'media');
+/** A small preview of a picture (made once, kept in the file): for strips and grids. */
+export const thumbUrl = (id: string) => `${mediaUrl(id)}?t`;
 /** URL that plays a linked video from the disk (served a piece at a time by the `vfile` protocol). */
 export const fileUrl = (path: string) => convertFileSrc(path, 'vfile');

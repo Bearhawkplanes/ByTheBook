@@ -13,7 +13,7 @@
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -129,7 +129,8 @@ fn schema(conn: &Connection) -> Res<()> {
          CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
              who TEXT NOT NULL, event TEXT NOT NULL, item TEXT NOT NULL, detail TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS pdftext(pdf TEXT NOT NULL, page INTEGER NOT NULL, text TEXT NOT NULL,
-             PRIMARY KEY(pdf, page));",
+             PRIMARY KEY(pdf, page));
+         CREATE TABLE IF NOT EXISTS thumbs(id TEXT PRIMARY KEY, data BLOB NOT NULL);",
     )
     .map_err(err)
 }
@@ -249,7 +250,9 @@ impl Store {
     }
 
     fn summary_of(&self, path: &Path) -> Res<Summary> {
-        let conn = open_ro(path)?;
+        // A file left in WAL mode (the app was stopped while it was open) may need write access just to read.
+        let conn = open_ro(path).and_then(|c| c.query_row("SELECT 1 FROM meta LIMIT 1", [], |_| Ok(())).map(|_| c).map_err(err))
+            .or_else(|_| open_rw(path))?;
         let num = |k: &str| get_meta(&conn, k).and_then(|v| v.parse().ok()).unwrap_or(0);
         let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
         Ok(Summary {
@@ -280,11 +283,16 @@ impl Store {
         let id = self.unique_id(&p.name);
         let path = self.path_of(&id)?;
         let conn = open_rw(&path)?;
-        schema(&conn)?;
-        set_meta(&conn, "format", FORMAT)?;
-        set_meta(&conn, "created", &now_ms().to_string())?;
-        conn.execute("INSERT INTO doc(id,json) VALUES(1,?1)", [json]).map_err(err)?;
-        write_progress(&conn, p)?;
+        // Must come before the tables: lets close() give freed space back quickly (incremental_vacuum).
+        conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL").map_err(err)?;
+        // One write to the disk instead of one per line.
+        let tx = conn.unchecked_transaction().map_err(err)?;
+        schema(&tx)?;
+        set_meta(&tx, "format", FORMAT)?;
+        set_meta(&tx, "created", &now_ms().to_string())?;
+        tx.execute("INSERT INTO doc(id,json) VALUES(1,?1)", [json]).map_err(err)?;
+        write_progress(&tx, p)?;
+        tx.commit().map_err(err)?;
         drop(conn);
         self.file_into(&id, folder)?;
         self.summary_of(&path)
@@ -297,6 +305,9 @@ impl Store {
         }
         let conn = open_rw(&path)?;
         schema(&conn)?;
+        // While open: write-ahead log, so a backup or copy reading the file never makes a save wait.
+        // Switched back on close, so the file is a single plain file again.
+        let _ = conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit=67108864;");
         let json: String = conn.query_row("SELECT json FROM doc WHERE id=1", [], |r| r.get(0)).map_err(err)?;
         let media = media_list(&conn)?;
         *self.open.lock().unwrap() = Some(OpenFile { id: id.to_string(), conn, changed: false });
@@ -339,25 +350,76 @@ impl Store {
     pub fn close(&self, keep: Option<Vec<String>>) -> Res<Option<String>> {
         let mut g = self.open.lock().unwrap();
         let mut changed = None;
-        if let Some(o) = g.as_ref() {
+        let mut compact = None;
+        if let Some(o) = g.as_mut() {
             if o.changed {
                 changed = Some(o.id.clone());
             }
             if let Some(keep) = keep {
-                let ids: Vec<String> = media_list(&o.conn)?.into_iter().map(|m| m.id).collect();
-                for id in ids.iter().filter(|i| !keep.contains(i)) {
-                    o.conn.execute("DELETE FROM media WHERE id=?1", [id]).map_err(err)?;
-                    o.conn.execute("DELETE FROM pdftext WHERE pdf=?1", [id]).map_err(err)?;
+                let keep: HashSet<String> = keep.into_iter().collect();
+                let gone: Vec<String> = media_list(&o.conn)?.into_iter().map(|m| m.id).filter(|i| !keep.contains(i)).collect();
+                if !gone.is_empty() {
+                    let tx = o.conn.transaction().map_err(err)?;
+                    for id in &gone {
+                        tx.execute("DELETE FROM media WHERE id=?1", [id]).map_err(err)?;
+                        tx.execute("DELETE FROM pdftext WHERE pdf=?1", [id]).map_err(err)?;
+                        tx.execute("DELETE FROM thumbs WHERE id=?1", [id]).map_err(err)?;
+                    }
+                    tx.commit().map_err(err)?;
                 }
-                // Give the freed space back once it is worth it.
-                let free: i64 = o.conn.query_row("PRAGMA freelist_count", [], |r| r.get(0)).unwrap_or(0);
+                // Give the freed space back once it is worth it: quickly when the file allows it,
+                // otherwise by rebuilding the file in the background after closing.
+                let pages = |q: &str| o.conn.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap_or(0);
+                let (free, total) = (pages("PRAGMA freelist_count"), pages("PRAGMA page_count").max(1));
                 if free > 2048 {
-                    let _ = o.conn.execute_batch("VACUUM");
+                    if pages("PRAGMA auto_vacuum") == 2 {
+                        // Frees one page per row it returns: step through all of them.
+                        if let Ok(mut st) = o.conn.prepare("PRAGMA incremental_vacuum") {
+                            if let Ok(mut rows) = st.query([]) {
+                                while let Ok(Some(_)) = rows.next() {}
+                            }
+                        }
+                    } else if free * 4 > total {
+                        compact = Some(self.path_of(&o.id)?);
+                    }
                 }
             }
+            // Back to a single plain file, unless a backup is reading it right now: then don't wait, the file
+            // stays in WAL mode (SQLite handles that) and is switched back the next time it is closed.
+            let _ = o.conn.busy_timeout(Duration::from_millis(200));
+            let _ = o.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;");
         }
         *g = None;
+        drop(g);
+        if let Some(p) = compact {
+            std::thread::spawn(move || {
+                if let Ok(c) = open_rw(&p) {
+                    let _ = c.execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM");
+                }
+            });
+        }
         Ok(changed)
+    }
+
+    /// A small preview of a picture, made once and kept in the file.
+    pub fn thumb(&self, id: &str) -> Res<(String, Vec<u8>)> {
+        let found: Option<Vec<u8>> = self.with_open(|o| {
+            o.conn.query_row("SELECT data FROM thumbs WHERE id=?1", [id], |r| r.get(0)).optional().map_err(err)
+        })?;
+        if let Some(d) = found {
+            return Ok(("image/jpeg".into(), d));
+        }
+        let (mime, data) = self.media(id)?;
+        // Made without holding the file, so other pictures keep loading meanwhile.
+        match crate::photos::preview(&data) {
+            Some(small) if small.len() < data.len() => {
+                let _ = self.with_open(|o| {
+                    o.conn.execute("INSERT OR REPLACE INTO thumbs(id,data) VALUES(?1,?2)", params![id, small]).map_err(err)
+                });
+                Ok(("image/jpeg".into(), small))
+            }
+            _ => Ok((mime, data)),
+        }
     }
 
     pub fn add_media(&self, name: &str, mime: &str, data: &[u8]) -> Res<MediaInfo> {
@@ -527,11 +589,12 @@ impl Store {
         if dest.exists() {
             std::fs::remove_file(dest).map_err(err)?;
         }
-        let into = |c: &Connection| c.execute("VACUUM INTO ?1", [dest.to_string_lossy()]).map(|_| ()).map_err(err);
-        match id {
-            Some(id) if self.open_id().as_deref() != Some(id) => into(&open_ro(&self.path_of(id)?)?)?,
-            _ => self.with_open(|o| into(&o.conn))?,
-        }
+        // Read through a connection of its own: with the open file in WAL mode this never makes saves wait.
+        let src = match id {
+            Some(id) => self.path_of(id)?,
+            None => self.path_of(&self.open_id().ok_or("No checklist is open")?)?,
+        };
+        open_ro(&src)?.execute("VACUUM INTO ?1", [dest.to_string_lossy()]).map_err(err)?;
         let c = open_rw(dest)?;
         if let Some(j) = json {
             c.execute("UPDATE doc SET json=?1 WHERE id=1", [j]).map_err(err)?;
@@ -539,16 +602,28 @@ impl Store {
         if let Some(p) = p {
             write_progress(&c, p)?;
         }
+        let mut removed = false;
         if let Some(keep) = keep {
+            let keep: HashSet<&String> = keep.iter().collect();
             let ids: Vec<String> = media_list(&c)?.into_iter().map(|m| m.id).filter(|i| !keep.contains(i)).collect();
-            for id in ids {
-                c.execute("DELETE FROM media WHERE id=?1", [&id]).map_err(err)?;
+            let tx = c.unchecked_transaction().map_err(err)?;
+            for id in &ids {
+                tx.execute("DELETE FROM media WHERE id=?1", [id]).map_err(err)?;
+                tx.execute("DELETE FROM thumbs WHERE id=?1", [id]).map_err(err)?;
+                tx.execute("DELETE FROM pdftext WHERE pdf=?1", [id]).map_err(err)?;
             }
+            tx.commit().map_err(err)?;
+            removed = !ids.is_empty();
         }
         if clear_log {
             c.execute("DELETE FROM log", []).map_err(err)?;
+            removed = true;
         }
-        c.execute_batch("VACUUM").map_err(err)
+        // Only worth rebuilding the copy when something was taken out of it.
+        if removed {
+            c.execute_batch("VACUUM").map_err(err)?;
+        }
+        Ok(())
     }
 
     /// Copies a .btb file into the save folder (into `folder`) and returns it.
@@ -733,6 +808,41 @@ mod tests {
         s.close(None).unwrap();
         let o3 = s.open("Gearbox").unwrap();
         assert_eq!(o3.media.len(), 0, "close(keep=[]) removed unused media");
+    }
+
+    #[test]
+    fn close_cleans_up_quickly_and_leaves_one_plain_file() {
+        let (d, s) = store();
+        let a = s.create("{}", &prog("Big", 0), None).unwrap();
+        s.open(&a.id).unwrap();
+        let mut img = vec![];
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut img, 90)
+            .encode_image(&image::RgbImage::from_fn(1200, 900, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 90])))
+            .unwrap();
+        let keep = s.add_media("keep.jpg", "image/jpeg", &img).unwrap();
+        let blob = vec![7u8; 30_000_000];
+        let gone: Vec<_> = (0..3).map(|_| s.add_media("old.bin", "application/octet-stream", &blob).unwrap()).collect();
+        // A small preview is made once and kept.
+        let (mime, small) = s.thumb(&keep.id).unwrap();
+        assert_eq!(mime, "image/jpeg");
+        assert!(small.len() < img.len());
+        assert_eq!(s.thumb(&keep.id).unwrap().1, small);
+        // While open, the file is in WAL mode: a reader (backup) does not block a save.
+        let path = s.path_of(&a.id).unwrap();
+        let reader = open_ro(&path).unwrap();
+        let _n: i64 = reader.query_row("SELECT count(*) FROM media", [], |r| r.get(0)).unwrap();
+        s.save("{}", &prog("Big", 1)).unwrap();
+        drop(reader);
+        let before = std::fs::metadata(&path).unwrap().len();
+        s.close(Some(vec![keep.id.clone()])).unwrap();
+        let after = std::fs::metadata(&path).unwrap().len();
+        assert!(after < before - 80_000_000, "space given back: {before} -> {after}");
+        assert!(!d.path().join(format!("{}.{EXT}-wal", a.id)).exists(), "no WAL file left");
+        let o = s.open(&a.id).unwrap();
+        assert_eq!(o.media.iter().map(|m| m.id.clone()).collect::<Vec<_>>(), vec![keep.id.clone()]);
+        assert!(gone.iter().all(|g| s.media(&g.id).is_err()));
+        s.close(None).unwrap();
+        assert_eq!(s.list().unwrap().len(), 1);
     }
 
     #[test]

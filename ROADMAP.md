@@ -89,3 +89,32 @@ npx tauri build        # make ByTheBook.exe and an installer (src-tauri/target/r
 Checklists are saved in `Documents/ByTheBook/Checklists` (`BTB_SAVES` overrides it).
 `BTB_WINDOW_AT=x,y` opens the window at a screen position (testing on a second monitor).
 Tests: `npm test` (screen logic) and `cd src-tauri && cargo test` (files, folders, backups, export). `npm run check` checks the types.
+
+## Stress test (Dec 17, 2026)
+
+A 2 GB checklist: 60 sections, 3,600 main items, 28,800 steps, 1,200 pictures (some 4000×3000), work photos,
+50,000 log entries and a 1,500-page, 249 MB manual; plus 300 other checklists on the main menu.
+Measured inside the real app on a Ryzen 7 7800X3D (slower PCs will take longer, in proportion).
+
+| What | Before | After | Fix |
+|---|---|---|---|
+| Open the checklist | 2.3 s, 680 MB, 252,000 page elements | 0.3 s, 50 MB, 4,800 | Main items drawn only near the screen (`Lazy.svelte`, `lazy.ts`) |
+| Scroll, worst frame | 242 ms | 27 ms | same |
+| Edit mode on / off | 1.5 s / 1.3 s | 0.17 s / 0.03 s | same |
+| Undo | 1.7 s | 0.3 s | same; undo keeps at most ~150 MB |
+| Every save | 0.5 s freeze | no freeze (0.1 s of work in slices) | `serial.ts`: checklist text written field by field, a slice per frame |
+| Activity log, 50,000 entries | never opened | 0.3 s | 300 rows at a time, Show more |
+| Close after removing 300 pictures | 17–19 s | 0.4–0.7 s | one transaction; space given back with incremental vacuum |
+| Export a copy | 23 s | 5 s | no second compaction; reads on its own connection |
+| Backup (every 10 min) | saves and pictures waited ~5 s | no waiting | WAL mode while open; closing never waits for a backup |
+| Open the 1,500-page PDF | 2.2 s, whole file loaded | 0.4 s | read a piece at a time (Range) |
+| 60 picture previews | full-size pictures | 0.03 s (0.2 s the first time) | `media://id?t`: small preview made once, kept in the file |
+| Video step picker, 32,000 lines | all drawn | only the visible lines | fixed-height lines |
+| New checklist | 30 ms | 11 ms | one write |
+
+Loading screen (`Busy.svelte`) while a checklist opens or closes, a PDF is made, a copy is saved.
+
+To run it again: `STRESS_DIR=<empty folder>`, then in `src-tauri`
+`cargo test --release stress_images -- --ignored --nocapture`, print `big.html` to `big.pdf` with Edge, and
+`cargo test --release stress_build -- --ignored --nocapture`. Then start the app with `BTB_SAVES=<folder>\saves`
+and `BTB_STRESS=<report file>`: it runs `src/lib/stress.ts`, writes the timings and closes itself.

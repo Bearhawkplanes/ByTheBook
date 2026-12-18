@@ -13,7 +13,10 @@ import { fixDoc, usedMedia, mkDoc, mkItem, mkSection } from './model';
 import { app } from './app.svelte';
 import StepPicker from './StepPicker.svelte';
 
-beforeAll(() => { Element.prototype.scrollIntoView ??= () => {}; });
+beforeAll(() => {
+  Element.prototype.scrollIntoView ??= () => {};
+  (globalThis as any).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+});
 const settle = async () => { for (let i = 0; i < 5; i++) { await tick(); await new Promise((r) => setTimeout(r, 0)); } flushSync(); };
 
 describe('times', () => {

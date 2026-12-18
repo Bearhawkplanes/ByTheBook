@@ -1,5 +1,7 @@
 mod photos;
 mod store;
+#[cfg(test)]
+mod stress;
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -178,6 +180,29 @@ async fn backup_restore(app: AppHandle, path: String) -> Res<Summary> {
 
 /// Save a copy of the open checklist elsewhere. A fresh copy passes the cleared checklist as
 /// `json` and the media it still uses as `keep`.
+// ---------- stress runs (only when started with BTB_STRESS=<report file>; see stress.ts) ----------
+#[tauri::command]
+fn stress_info() -> bool {
+    std::env::var("BTB_STRESS").is_ok()
+}
+
+#[tauri::command]
+fn stress_note(line: String) {
+    use std::io::Write;
+    if let Ok(p) = std::env::var("BTB_STRESS") {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+
+#[tauri::command]
+fn stress_quit(app: AppHandle) {
+    if std::env::var("BTB_STRESS").is_ok() {
+        app.exit(0);
+    }
+}
+
 /// Writes the window, as laid out for paper, to a PDF file. The page has to be in its print layout first.
 #[tauri::command]
 async fn save_pdf(window: tauri::WebviewWindow, path: String, a4: bool) -> Res<()> {
@@ -427,6 +452,8 @@ fn answer(mime: &str, total: u64, start: u64, data: Vec<u8>, partial: bool) -> R
     let b = Response::builder()
         .header("Content-Type", mime)
         .header("Access-Control-Allow-Origin", "*")
+        // Without this the page cannot read Content-Range, and PDFs could not be read a piece at a time.
+        .header("Access-Control-Expose-Headers", "Content-Range, Content-Length, Accept-Ranges")
         .header("Accept-Ranges", "bytes");
     if partial {
         let end = start + (data.len() as u64).max(1) - 1;
@@ -515,13 +542,17 @@ pub fn run() {
             let app = ctx.app_handle().clone();
             let id = req.uri().path().trim_start_matches('/').to_string();
             let range = range_of(&req);
+            // media://<id>?t asks for a small preview (strips and grids).
+            let small = req.uri().query().is_some_and(|q| q.split('&').any(|x| x == "t" || x.starts_with("t=")));
             std::thread::spawn(move || {
                 let s = app.state::<Store>();
-                // Videos ask for pieces (Range); pictures and PDFs come whole.
-                let res = match range {
+                // Videos and PDFs ask for pieces (Range); pictures come whole.
+                let res = if small {
+                    s.thumb(&id).map(|(mime, data)| { let n = data.len() as u64; answer(&mime, n, 0, data, false) })
+                } else { match range {
                     Some((a, b)) => s.media_range(&id, a, b).map(|(mime, total, data)| answer(&mime, total, a, data, true)),
                     None => s.media(&id).map(|(mime, data)| { let n = data.len() as u64; answer(&mime, n, 0, data, false) }),
-                };
+                } };
                 responder.respond(res.unwrap_or_else(|e| Response::builder().status(StatusCode::NOT_FOUND).body(e.into_bytes()).unwrap()));
             });
         })
@@ -551,6 +582,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             save_pdf,
+            stress_info,
+            stress_note,
+            stress_quit,
             saves_info,
             set_saves_dir,
             list_checklists,

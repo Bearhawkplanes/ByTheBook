@@ -1,6 +1,8 @@
 <script lang="ts">
   import { app } from './app.svelte';
-  import { progress, sectionProgress } from './model';
+  import { progress, sectionProgress, type Item } from './model';
+  import Lazy from './Lazy.svelte';
+  import { provideLazy } from './lazy';
   import ItemRow from './ItemRow.svelte';
   import Panel from './Panel.svelte';
   import Icon from './Icon.svelte';
@@ -72,6 +74,12 @@
     if (l < tabsEl.scrollLeft) tabsEl.scrollTo({ left: l, behavior: 'smooth' });
     else if (r > tabsEl.scrollLeft + tabsEl.clientWidth) tabsEl.scrollTo({ left: r - tabsEl.clientWidth, behavior: 'smooth' });
   });
+
+  // Main items are drawn only near the screen (lazy.ts); the selected one always is.
+  const lazy = provideLazy(() => listEl);
+  $effect(() => { if (listEl) lazy.start(); return () => lazy.stop(); });
+  const rowGuess = (it: Item) => (app.editing ? 70 : 54) + (it.open ? it.steps.length * (app.editing ? 44 : 37) : 0);
+  const holds = (it: Item) => !!app.sel && (it.id === app.sel || (it.open && it.steps.some((st) => st.id === app.sel)));
 
   function jump(id: string) {
     current = id;
@@ -424,7 +432,9 @@
               {/if}
             </div>
             {#each s.items as it, ii (it.id)}
-              <ItemRow sec={s} item={it} n={String(ii + 1)} />
+              <Lazy key="{it.id}:{app.editing ? 'e' : 'v'}" est={rowGuess(it)} force={holds(it)}>
+                <ItemRow sec={s} item={it} n={String(ii + 1)} />
+              </Lazy>
             {/each}
             {#if app.editing}
               <div class="adds">

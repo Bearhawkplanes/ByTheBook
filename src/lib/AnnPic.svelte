@@ -2,7 +2,7 @@
   // A picture with its drawings and text on top, sized to fit `maxW` × `maxH`.
   // With `tool` set (Edit mode): 'draw' draws with the pen; 'text' places text (click a text to change or remove it).
   import { app } from './app.svelte';
-  import { mediaUrl } from './api';
+  import { mediaUrl, thumbUrl } from './api';
   import type { Media, Mark } from './model';
   import { fontOf } from './annot';
 
@@ -103,7 +103,7 @@
 </script>
 
 <div class="pic" class:thumb style:width="{box.w}px" style:height="{box.h}px">
-  <img src={mediaUrl(m.id)} alt={m.cap || m.name} data-media={m.id} data-name={m.name} draggable="false" loading={thumb ? 'lazy' : 'eager'}
+  <img src={thumb ? thumbUrl(m.id) : mediaUrl(m.id)} alt={m.cap || m.name} data-media={m.id} data-name={m.name} draggable="false" loading={thumb ? 'lazy' : 'eager'}
     onload={(e) => { const i = e.currentTarget as HTMLImageElement; if (i.naturalWidth && i.naturalHeight) ar = i.naturalWidth / i.naturalHeight; }} />
   {#if marks.length || tool || draft}
     <!-- svelte-ignore a11y_no_static_element_interactions -->

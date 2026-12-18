@@ -3,6 +3,7 @@ import { tick } from 'svelte';
 import { open as pick } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { VIDEO_EXT, isVideoPath } from './video';
+import { docJsonSoft, undoJson } from './serial';
 import { api, type Summary, type LogEntry, type Folders, type Folder } from './api';
 import { type Doc, type Item, type Section, type WorkPhoto, mkItem, mkSection, mkDoc, fixDoc, progress, usedMedia, clearProgress, complete, pageList, addPage, removePage, pdfOf } from './model';
 
@@ -44,6 +45,8 @@ class AppState {
   backupsFor = $state<Summary | null>(null);
   exportOpen = $state(false);
   printing = $state<PrintOpts | null>(null);
+  /** The loading screen (Busy.svelte): what is happening, while something slow runs. */
+  busy = $state.raw<{ title: string; detail?: string } | null>(null);
   zoom = $state(Number(localStorage.getItem('btb.zoom')) || 1);
   dropHint = $state<string | null>(null);
   multi = $state<string[]>([]); // lines picked together with Ctrl/Shift click (Edit mode)
@@ -90,6 +93,14 @@ class AppState {
   private saving: Promise<void> = Promise.resolve();
 
   // ---------- small helpers ----------
+  /** Runs `f` with the loading screen up. The screen is drawn before `f` starts, so it shows even if `f` blocks. */
+  async withBusy<T>(title: string, detail: string | undefined, f: () => Promise<T>): Promise<T> {
+    const mine = { title, detail };
+    this.busy = mine;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    try { return await f(); } finally { if (this.busy === mine) this.busy = null; }
+  }
+
   say(text: string) {
     const n = (this.toast?.n ?? 0) + 1;
     this.toast = { text, n };
@@ -258,7 +269,7 @@ class AppState {
   }
 
   async print(o: PrintOpts) {
-    await this.layOutForPaper(o);
+    await this.withBusy('Laying out for printing', this.doc?.name, () => this.layOutForPaper(o));
     window.print();
     this.printing = null;
   }
@@ -270,8 +281,10 @@ class AppState {
     const dest = await saveAs(`${name}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
     if (!dest) return;
     try {
-      await this.layOutForPaper(o);
-      await api.savePdf(dest, o.paper === 'A4');
+      await this.withBusy('Making the PDF', name, async () => {
+        await this.layOutForPaper(o);
+        await api.savePdf(dest, o.paper === 'A4');
+      });
       this.say(`PDF saved: ${dest.split(/[\\/]/).pop()}`);
     } catch (e) { this.fail(e); }
     finally { this.printing = null; }
@@ -285,10 +298,13 @@ class AppState {
     if (!dest) return;
     try {
       if (blank) {
-        const d: Doc = JSON.parse(JSON.stringify(this.doc));
-        clearProgress(d);
-        await api.exportCopy({ dest, json: JSON.stringify(d), progress: progress(d), keep: usedMedia(d), clearLog: true });
-      } else await api.exportCopy({ dest });
+        const src = this.doc;
+        await this.withBusy('Saving a blank copy', name, async () => {
+          const d: Doc = JSON.parse(await docJsonSoft(src));
+          clearProgress(d);
+          await api.exportCopy({ dest, json: JSON.stringify(d), progress: progress(d), keep: usedMedia(d), clearLog: true });
+        });
+      } else await this.withBusy('Saving a copy', name, () => api.exportCopy({ dest }));
       this.say('Copy saved.');
     } catch (e) { this.fail(e); }
   }
@@ -361,6 +377,13 @@ class AppState {
   }
 
   async open(id: string, edit = false) {
+    const s = this.list.find((x) => x.id === id);
+    const big = (s?.size ?? 0) > 50e6 ? `${(s!.size / 1e9 >= 1 ? (s!.size / 1e9).toFixed(1) + ' GB' : Math.round(s!.size / 1e6) + ' MB')}` : '';
+    return this.withBusy(`Opening ${s?.name ?? 'checklist'}`, s ? [s.total ? `${s.total.toLocaleString()} items` : '', big].filter(Boolean).join(' · ') || undefined : undefined,
+      () => this.openNow(id, edit));
+  }
+
+  private async openNow(id: string, edit: boolean) {
     await this.leave(false);
     try {
       const o = await api.open(id);
@@ -390,9 +413,16 @@ class AppState {
 
   async leave(toHome = true) {
     if (this.doc) {
-      await this.flush();
-      try { await api.close(usedMedia(this.doc)); } catch (e) { console.error(e); }
+      const doc = this.doc;
+      const work = async () => {
+        await this.flush();
+        try { await api.close(usedMedia(doc)); } catch (e) { console.error(e); }
+      };
+      // Only worth a loading screen when going back to the main menu (opening another has its own).
+      if (toHome && !this.busy) await this.withBusy(`Closing ${doc.name}`, 'Saving and tidying up the file', work);
+      else await work();
       import('./pdf').then((m) => m.forget());
+      this.uclear();
     }
     this.pdfBig = false;
     this.pickPage = null;
@@ -454,10 +484,11 @@ class AppState {
     clearTimeout(this.timer);
     if (!this.dirty || !this.doc) return this.saving;
     this.dirty = false;
-    const json = JSON.stringify(this.doc);
-    const p = progress(this.doc);
+    const doc = this.doc;
+    // Turned into text a slice at a time (serial.ts), so saving a big checklist never freezes the screen.
+    // A change made meanwhile marks it dirty again and saves once more afterwards.
     this.saving = this.saving
-      .then(() => api.save(json, p))
+      .then(async () => { const json = await docJsonSoft(doc); if (this.doc === doc) await api.save(json, progress(doc)); })
       .then(() => { this.savedAt = Date.now(); })
       .catch((e) => { this.dirty = true; this.fail(`Not saved: ${e}`); });
     return this.saving;
@@ -767,7 +798,7 @@ class AppState {
   // ---------- undo / redo (building only: check-offs, sign-offs and work photos are evidence) ----------
   private snap() {
     const d = this.doc!;
-    return JSON.stringify({ name: d.name, pdfs: d.pdfs, sections: d.sections, sel: this.sel });
+    return undoJson(d, this.sel);
   }
   private restore(s: string) {
     const o = JSON.parse(s), d = this.doc!;
@@ -776,12 +807,21 @@ class AppState {
     this.pend = null;
     this.touch();
   }
+  /** Keeps undo within ~150 MB: 100 steps on a normal checklist, fewer on a huge one. */
+  private trimUndo() {
+    let total = 0;
+    for (let i = this.undoStack.length - 1; i >= 0; i--) {
+      total += this.undoStack[i].length;
+      if (total > 75_000_000 && i < this.undoStack.length - 1) { this.undoStack.splice(0, i + 1); break; }
+    }
+    if (this.undoStack.length > UNDO_MAX) this.undoStack.splice(0, this.undoStack.length - UNDO_MAX);
+  }
   private syncUndo() { this.canUndo = this.undoStack.length > 0; this.canRedo = this.redoStack.length > 0; }
   /** Call before a building change. */
   umark() {
     if (!this.doc) return;
     this.undoStack.push(this.snap());
-    if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
+    this.trimUndo();
     this.redoStack = [];
     this.pend = null;
     this.syncUndo();
@@ -809,7 +849,7 @@ class AppState {
   pendCommit(el: EventTarget | null) {
     if (!this.pend || el !== this.pendEl) return;
     this.undoStack.push(this.pend);
-    if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
+    this.trimUndo();
     this.redoStack = [];
     this.pend = null;
     this.syncUndo();

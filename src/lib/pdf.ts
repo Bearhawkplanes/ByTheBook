@@ -1,7 +1,7 @@
 // PDFs of the open checklist: loading, their contents list, and searching their text.
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { api } from './api';
+import { api, mediaUrl } from './api';
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
 export { pdfjs };
@@ -15,10 +15,48 @@ const ADDONS = { wasmUrl: at('wasm'), standardFontDataUrl: at('standard_fonts'),
 const docs = new Map<string, Promise<pdfjs.PDFDocumentProxy>>();
 const texts = new Map<string, Promise<string[]>>();
 
+const CHUNK = 1 << 20;
+const PIECE = 4 << 20; // the most the app's media server sends per request
+
+/** Bytes [a, b) of a file in the checklist, asked for in pieces. */
+async function bytes(url: string, a: number, b: number): Promise<Uint8Array> {
+  const out = new Uint8Array(b - a);
+  let at = a;
+  while (at < b) {
+    const r = await fetch(url, { headers: { Range: `bytes=${at}-${Math.min(b, at + PIECE) - 1}` } });
+    if (r.status !== 206) throw new Error(`range ${r.status}`);
+    const got = new Uint8Array(await r.arrayBuffer());
+    if (!got.length) throw new Error('empty range');
+    out.set(got.subarray(0, b - at), at - a);
+    at += got.length;
+  }
+  return out;
+}
+
+/** Opens a big PDF a piece at a time, so the first page shows without reading the whole file. */
+async function open(id: string): Promise<pdfjs.PDFDocumentProxy> {
+  const url = mediaUrl(id);
+  try {
+    const first = await fetch(url, { headers: { Range: `bytes=0-${CHUNK - 1}` } });
+    const total = Number(first.headers.get('Content-Range')?.split('/')[1]);
+    const head = new Uint8Array(await first.arrayBuffer());
+    if (first.status === 206 && total > 0) {
+      if (total <= head.length) return await pdfjs.getDocument({ data: head, ...ADDONS }).promise;
+      const t = new pdfjs.PDFDataRangeTransport(total, head);
+      t.requestDataRange = (a: number, b: number) => {
+        bytes(url, a, b).then((d) => t.onDataRange(a, d)).catch((e) => console.error('PDF piece', e));
+      };
+      return await pdfjs.getDocument({ range: t, rangeChunkSize: CHUNK, disableAutoFetch: true, ...ADDONS }).promise;
+    }
+  } catch (e) { console.warn('PDF pieces not available, reading it whole', e); }
+  const buf = await api.mediaBytes(id);
+  return pdfjs.getDocument({ data: new Uint8Array(buf), ...ADDONS }).promise;
+}
+
 export function load(id: string) {
   let p = docs.get(id);
   if (!p) {
-    p = api.mediaBytes(id).then((buf) => pdfjs.getDocument({ data: new Uint8Array(buf), ...ADDONS }).promise);
+    p = open(id);
     p.catch(() => docs.delete(id));
     docs.set(id, p);
   }
@@ -27,8 +65,10 @@ export function load(id: string) {
 
 /** Forget everything (a checklist was closed, or a PDF removed). */
 export function forget(id?: string) {
-  if (id) { docs.delete(id); texts.delete(id); }
-  else { docs.clear(); texts.clear(); }
+  // Also frees the memory pdf.js holds for them.
+  const drop = (p?: Promise<pdfjs.PDFDocumentProxy>) => p?.then((d) => d.loadingTask.destroy()).catch(() => {});
+  if (id) { drop(docs.get(id)); docs.delete(id); texts.delete(id); }
+  else { docs.forEach((p) => drop(p)); docs.clear(); texts.clear(); }
 }
 
 export type OutlineEntry = { t: string; p: number; depth: number };
