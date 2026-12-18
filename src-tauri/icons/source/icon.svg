@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- ByTheBook: a manual with a check mark and a bookmark, in the app's colours. Run `npx tauri icon src-tauri/icons/source/icon.svg` after changing it. -->
+  <rect width="1024" height="1024" rx="224" fill="#1d2127"/>
+  <!-- page edges under the cover -->
+  <rect x="300" y="204" width="500" height="660" rx="40" fill="#b9b4aa"/>
+  <!-- cover -->
+  <rect x="264" y="168" width="508" height="664" rx="44" fill="#eeece7"/>
+  <!-- spine -->
+  <path d="M308 168h70v664h-70a44 44 0 0 1-44-44V212a44 44 0 0 1 44-44z" fill="#cfcac0"/>
+  <!-- bookmark -->
+  <path d="M632 168h92v232l-46-38-46 38z" fill="#e07a44"/>
+  <!-- check mark -->
+  <path d="M432 586l84 84 152-204" fill="none" stroke="#1d2127" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

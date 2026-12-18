@@ -2,11 +2,14 @@ import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
+import pkg from "./package.json" with { type: "json" };
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [sveltekit()],
+  // The version shown on the main menu, from package.json (Tauri reads the same one).
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
 
   // `npm test`: unit tests of the screen logic, in a pretend browser.
   test: { environment: "jsdom", include: ["src/**/*.test.ts"] },

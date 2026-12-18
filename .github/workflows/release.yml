@@ -1,0 +1,60 @@
+# Builds the Windows downloads on GitHub.
+#
+# Push a version label (tag) like v2.0.1, matching "version" in package.json: this runs the tests, builds the
+# installer and the portable .exe, and puts them on a DRAFT release with the notes in docs/releases/<tag>.md.
+# Read the draft on the Releases page, then press "Publish release" to make it public.
+#
+# "Run workflow" on the Actions page builds the same files as a test download (under the run's Artifacts),
+# without a release.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Check the version label matches package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Label ${{ github.ref_name }} does not match version $v in package.json" }
+          if (-not (Test-Path "docs/releases/${{ github.ref_name }}.md")) { throw "Missing release notes docs/releases/${{ github.ref_name }}.md" }
+      - name: Build
+        run: npx tauri build --bundles nsis
+      - name: Collect the downloads
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/*-setup.exe "dist/ByTheBook-$v-setup.exe"
+          Copy-Item src-tauri/target/release/bythebook.exe "dist/ByTheBook-$v-portable.exe"
+          Get-ChildItem dist | Format-Table Name, Length
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          draft: true
+          name: ByTheBook ${{ github.ref_name }}
+          body_path: docs/releases/${{ github.ref_name }}.md
+          files: dist/*.exe
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: windows-build
+          path: dist/*.exe

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ByTheBook",
-  "version": "0.1.0",
+  "version": "../package.json",
   "identifier": "com.bythebook.app",
   "build": {
     "beforeDevCommand": "npm run dev",

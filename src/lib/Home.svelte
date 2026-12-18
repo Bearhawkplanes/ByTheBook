@@ -167,7 +167,7 @@
         </button>
         <button class="gear" onclick={() => (app.settingsOpen = true)} title="Settings" aria-label="Settings"><Icon name="gear" size={24} stroke={1.75} /></button>
       </div>
-      <span class="ver">Rebuild preview 0.3</span>
+      <span class="ver">Version {__APP_VERSION__}</span>
     </div>
   </aside>
 
