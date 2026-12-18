@@ -1,8 +1,11 @@
-# ByTheBook (rebuild)
+# ByTheBook
 
-Offline desktop app for shop work done step by step, by the manual. This is the rebuild of
-[Bearhawkplanes/ByTheBook](https://github.com/Bearhawkplanes/ByTheBook) on Tauri: a Rust core with the
+Offline desktop app for shop work done step by step, by the manual. Built on Tauri: a Rust core with the
 screens in Svelte.
+
+The original Electron app (versions 1.0 to 1.1) is kept on the
+[`electron` branch](https://github.com/Bearhawkplanes/ByTheBook/tree/electron), labelled `electron-final`.
+This version replaced it on `main` on Dec 17, 2026. It does not open the old app's `.bcl` files.
 
 - `src-tauri/src/store.rs`: checklist files (one SQLite database per checklist, `.btb`), media, log.
 - `src-tauri/src/lib.rs`: the commands the screens call, and the `media://` protocol for pictures.
