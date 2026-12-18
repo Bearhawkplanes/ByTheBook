@@ -54,9 +54,23 @@ All P0 items were built and tried in the running app on Dec 16, 2026 (import, ch
 | 31 | Mechanical wording switch | In Print / export, saved per checklist: Project / Serial no. / Technician / Inspector boxes, "inspector sign-off", "Torque / spec" label | ✅ |
 | 32 | Auto-update | `tauri-plugin-updater` + GitHub release workflow | ⬜ |
 | 33 | Portable mode | A `Checklists` folder next to ByTheBook.exe is used automatically | ✅ |
-| 34 | Loading screen | Probably unnecessary: Tauri starts fast | ⬜ |
+| 34 | Loading screen | Shown while opening, closing, printing and saving big checklists (card fades in after 0.15 s) | ✅ |
 | 35 | Tutorial | Was a placeholder; decide what it should be | ⬜ |
 | 36 | Visual redesign | Owner picked option A (refined current dark look). Done: undo/redo buttons removed from the top bar (keys only); boxed main items and centred section titles;  top bar is Edit / Menu / Settings (Photos, Log, Print, Import, Backups, Save a copy moved into Menu), name badge, draggable divider between list and right side (remembered; double-click resets). Main menu and pop-ups carried over (shared window style, outlined buttons, name badge + gear in the sidebar). Demo engine checklist added (button on main menu; pictures + 9-page PDF built into the app, sources in scripts/) | 🔨 |
+
+## Added Dec 17, 2026 (owner's picks from the suggestions)
+
+| # | Feature | Notes | State |
+|---|---|---|---|
+| 37 | Problem flags | Details tab, any mode: Report a problem (who and when), Mark fixed with a note. Red flag with the count on the row; Problems in the Menu and in the top bar list them all with a jump to each. Logged, not undoable (a record, like check-offs). Printed on a filled copy; cleared on "start a new job" | ✅ |
+| 38 | Estimated time | Details tab, Edit mode: 45m, 1h 30m, 1:30, 2h, 1 day (8 h). Shown on the row; time left per section, in the top bar and on the main menu; on the printed cover and section table | ✅ |
+| 39 | Parts list | Menu > Parts list: every line with a quantity or size; combine the same parts (numbers added up); only lines not done; Save for Excel (CSV) or Print | ✅ |
+| 39b | Parts list section | Edit mode: **More… → Parts list** (next to "+ Section") adds it at the very top; one per checklist, can't be moved below other sections. Works like a section: parts are main items with steps, checked off; Qty and Size boxes right on the row while editing. Minimize with the arrow on its heading (remembered). Numbered P1, P2… and the sections after it still count from 1 | ✅ |
+| 40 | Webcam photos | Camera button for work photos (Details) and pictures (Pictures tab, Edit mode). Choose the camera, Space takes a photo, take several, Add. Shrunk like other work photos | ✅ |
+| 41 | Shop-floor mode | Settings > Appearance, or Menu: bigger check boxes, rows, tabs and buttons for a touch screen or gloves | ✅ |
+| 42 | Search every checklist | Main menu search also looks inside every checklist (lines, notes, details, problems); click a result to open at that line. 0.37 s over 301 files incl. a 2 GB one | ✅ |
+| 43 | Job overview | Main menu table: Progress, open Problems, Time left, Last changed (older files show them after their next save) | ✅ |
+| 44 | Import from Excel | Import a file… or drop: .xlsx / .xls / .ods / .csv. Choose each column's job (guessed from the headings), preview, Create checklist or Add to this checklist. Example: `samples/import-example.xlsx` | ✅ |
 
 ## P3: skipped for now (owner's decision)
 

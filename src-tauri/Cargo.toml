@@ -23,6 +23,7 @@ uuid = { version = "1", features = ["v4"] }
 trash = "5"
 dirs = "6"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+calamine = "0.40.0"
 
 # Saving a PDF straight from the window's web engine (WebView2), without the printer dialog.
 [target.'cfg(windows)'.dependencies]

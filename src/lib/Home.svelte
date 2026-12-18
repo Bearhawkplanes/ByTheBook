@@ -1,11 +1,42 @@
 <script lang="ts">
   import { open as pick } from '@tauri-apps/plugin-dialog';
   import { app } from './app.svelte';
-  import { api, type Summary, type Folder } from './api';
-  import { fmtDate } from './model';
+  import { api, type Summary, type Folder, type Hit } from './api';
+  import { fmtDate, fmtEst } from './model';
   import Icon from './Icon.svelte';
 
   const rows = $derived(app.shown());
+
+  // Words found inside the checklists, not only in their names. Asked for a moment after typing stops.
+  let hits = $state<Hit[]>([]);
+  let searching = $state(false);
+  let showAll = $state(false);
+  $effect(() => {
+    const q = app.homeQuery.trim();
+    void app.list; // search again after files change
+    showAll = false;
+    if (q.length < 2) { hits = []; searching = false; return; }
+    searching = true;
+    let live = true;
+    const t = setTimeout(() => api.searchAll(q).then((h) => { if (live) { hits = h; searching = false; } }).catch(() => { if (live) searching = false; }), 250);
+    return () => { live = false; clearTimeout(t); };
+  });
+  const inside = $derived(app.folder ? app.folderAndBelow(app.folder) : null);
+  const shownHits = $derived(hits.filter((h) => !inside || inside.has(app.folders.m[h.id] ?? '')));
+  const groups = $derived.by(() => {
+    const m = new Map<string, { id: string; name: string; hits: Hit[] }>();
+    for (const h of shownHits) { let g = m.get(h.id); if (!g) m.set(h.id, (g = { id: h.id, name: h.name, hits: [] })); g.hits.push(h); }
+    return [...m.values()];
+  });
+  /** The words around the match, with the match marked. */
+  function around(t: string, q: string) {
+    const flat = t.replace(/\s+/g, ' ');
+    const i = flat.toLowerCase().indexOf(q.toLowerCase());
+    if (i < 0) return { a: flat.slice(0, 140), b: '', c: '' };
+    const from = Math.max(0, i - 50);
+    return { a: (from ? '…' : '') + flat.slice(from, i), b: flat.slice(i, i + q.length), c: flat.slice(i + q.length, i + q.length + 90) };
+  }
+  const FIELD: Record<string, string> = { line: '', notes: 'in the notes', details: 'in the details', problem: 'in a problem' };
   const picked = $derived(app.list.filter((s) => app.homePick.includes(s.id)));
   const one = $derived(picked.length === 1 ? picked[0] : null);
   const path = $derived(app.folderPath(app.folder));
@@ -21,7 +52,10 @@
   }
 
   async function importFile() {
-    const f = await pick({ multiple: true, filters: [{ name: 'Checklists (.btb, or outline text)', extensions: ['btb', 'txt', 'md', 'json'] }] });
+    const f = await pick({ multiple: true, filters: [
+      { name: 'Checklists, outlines and spreadsheets', extensions: ['btb', 'txt', 'md', 'json', 'xlsx', 'xlsm', 'xls', 'ods', 'csv', 'tsv'] },
+      { name: 'Spreadsheets (Excel, CSV)', extensions: ['xlsx', 'xlsm', 'xls', 'ods', 'csv', 'tsv'] },
+    ] });
     const paths = Array.isArray(f) ? f : f ? [f] : [];
     if (paths.length) await app.importFiles(paths);
   }
@@ -43,7 +77,7 @@
 
   function key(e: KeyboardEvent) {
     if (more && e.key === 'Escape') { more = null; return; }
-    if (app.ask || app.importOpen || app.settingsOpen || app.backupsFor || app.keysOpen || app.peopleOpen || app.logFor || (e.target as HTMLElement).closest('input,textarea,select')) return;
+    if (app.ask || app.importOpen || app.sheetFrom || app.settingsOpen || app.backupsFor || app.keysOpen || app.peopleOpen || app.logFor || (e.target as HTMLElement).closest('input,textarea,select')) return;
     const list = rows;
     const i = list.findIndex((s) => s.id === app.homeSel);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -160,7 +194,7 @@
         <div class="bar2">
           <label class="find">
             <Icon name="search" size={16} />
-            <input bind:value={app.homeQuery} placeholder={app.folder ? 'Search this folder' : 'Search checklists'} aria-label="Search checklists"
+            <input bind:value={app.homeQuery} placeholder={app.folder ? 'Search this folder, names and steps' : 'Search names and steps in every checklist'} aria-label="Search checklists"
               onkeydown={(e) => { if (e.key === 'Escape') { app.homeQuery = ''; (e.target as HTMLElement).blur(); } }} />
           </label>
           <span class="muted cnt">{rows.length} {rows.length === 1 ? 'checklist' : 'checklists'}</span>
@@ -182,7 +216,7 @@
         </div>
       {:else}
         <div class="table" role="listbox" aria-label="Checklists" aria-multiselectable="true">
-          <div class="th"><span>Name</span><span>Progress</span><span>Last changed</span><span>Size</span><span></span></div>
+          <div class="th"><span>Name</span><span>Progress</span><span title="Problems not fixed yet">Problems</span><span title="Estimated time of the work not done yet">Time left</span><span>Last changed</span><span>Size</span><span></span></div>
           {#each rows as s (s.id)}
             {@const pct = s.total ? Math.round((s.done / s.total) * 100) : 0}
             {@const fold = app.folders.m[s.id] !== app.folder ? app.folderName(s.id) : ''}
@@ -199,6 +233,8 @@
                 <span class="meter"><i style:width="{pct}%"></i></span>
                 <span class:full={s.total && s.done === s.total}>{s.done} of {s.total}</span>
               </span>
+              <span>{#if s.problems}<span class="pflag" title="{s.problems} open problem{s.problems > 1 ? 's' : ''}"><Icon name="flag" size={13} />{s.problems}</span>{/if}</span>
+              <span class="muted">{s.left ? `~${fmtEst(s.left)}` : ''}</span>
               <span class="muted">{fmtDate(s.updated)}</span>
               <span class="muted">{mb(s.size)}</span>
               <span class="ract">
@@ -231,10 +267,33 @@
               </span>
             </div>
           {/each}
-          {#if !rows.length}
+          {#if !rows.length && !(app.homeQuery && (groups.length || searching))}
             <p class="none">{app.homeQuery ? 'Nothing matches that search.' : 'This folder is empty. Drag checklists onto it in the list on the left, or use "Move to folder" in a checklist\'s ⋯ menu.'}</p>
           {/if}
         </div>
+        {#if app.homeQuery.trim().length >= 2 && (groups.length || searching)}
+          {@const q = app.homeQuery.trim()}
+          <section class="hits" aria-label="Found inside checklists">
+            <h2>Inside the checklists {#if searching}<span class="muted">searching…</span>{:else}<span class="muted">{shownHits.length}{shownHits.length >= 300 ? '+' : ''} {shownHits.length === 1 ? 'line' : 'lines'}</span>{/if}</h2>
+            {#each showAll ? groups : groups.slice(0, 8) as g (g.id)}
+              <div class="hg">
+                <div class="hn"><Icon name="file" size={15} />{g.name}<span class="muted">{g.hits.length}{g.hits.length >= 50 ? '+' : ''}</span></div>
+                {#each g.hits.slice(0, showAll ? 50 : 5) as h (h.item + h.field)}
+                  {@const t = around(h.text, q)}
+                  <button class="hit" onclick={() => app.openAt(h.id, h.item)} title="Open at this line">
+                    <span class="hnum">{h.num}</span>
+                    <span class="hbody">
+                      <span class="htxt">{t.a}<mark>{t.b}</mark>{t.c}</span>
+                      <span class="hpath">{h.path}{FIELD[h.field] ? ` · ${FIELD[h.field]}` : ''}</span>
+                    </span>
+                  </button>
+                {/each}
+                {#if !showAll && g.hits.length > 5}<button class="hmore" onclick={() => (showAll = true)}>{g.hits.length - 5} more in this checklist</button>{/if}
+              </div>
+            {/each}
+            {#if !showAll && groups.length > 8}<button class="btn sm" onclick={() => (showAll = true)}>Show all {groups.length} checklists</button>{/if}
+          </section>
+        {/if}
       {/if}
     </div>
 
@@ -294,7 +353,7 @@
   .ver { font-size: 11.5px; color: var(--bar-ink-2); padding: 8px 10px 0; opacity: 0.8; }
 
   main { position: relative; overflow: auto; min-width: 0; background: var(--paper); }
-  .col { max-width: 1060px; margin: 0 auto; padding: 44px 32px 90px; }
+  .col { max-width: 1160px; margin: 0 auto; padding: 44px 32px 90px; }
   header { display: flex; flex-direction: column; align-items: center; gap: 20px; margin-bottom: 26px; }
   .crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--ink-3); }
   .crumb { background: none; border: 0; padding: 2px 6px; font-size: 16px; color: var(--ink-2); border-radius: 4px; }
@@ -309,7 +368,22 @@
   .find input { border: 0; background: none; outline: none; height: 34px; width: 300px; color: var(--ink); font: inherit; }
   .find:focus-within { border-color: var(--accent); }
   .table { background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 10px; padding: 4px 6px 6px; }
-  .th, .tr { display: grid; grid-template-columns: minmax(180px, 1fr) 190px 120px 70px 150px; gap: 16px; align-items: center; }
+  .th, .tr { display: grid; grid-template-columns: minmax(180px, 1fr) 180px 70px 74px 110px 64px 150px; gap: 14px; align-items: center; }
+  .pflag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 10px; background: var(--stop); color: #fff; font-weight: 700; font-size: 12px; }
+  .hits { margin-top: 22px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .hits h2 { font-size: 17px; display: flex; gap: 10px; align-items: baseline; }
+  .hits h2 .muted { font-size: 13px; font-weight: 400; }
+  .hg { width: 100%; background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 10px; padding: 6px; }
+  .hn { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 6px 8px; color: var(--ink); }
+  .hn .muted { font-weight: 400; font-size: 12.5px; }
+  .hit { display: flex; gap: 12px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 8px; border-radius: 6px; color: var(--ink); }
+  .hit:hover { background: var(--hover); }
+  .hnum { flex: none; min-width: 48px; color: var(--ink-3); font-size: 12.5px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+  .hbody { display: flex; flex-direction: column; min-width: 0; }
+  .htxt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .htxt mark { background: var(--hit); color: inherit; border-radius: 2px; padding: 0 1px; }
+  .hpath { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hmore { border: 0; background: none; color: var(--accent); font-size: 13px; padding: 4px 8px 6px 68px; }
   .th { font-size: 12px; color: var(--ink-3); font-weight: 600; padding: 10px 12px 8px; border-bottom: 1px solid var(--rule); }
   .tr { position: relative; min-height: 54px; padding: 6px 12px; border-radius: 7px; margin-top: 3px; cursor: default; user-select: none; }
   .tr:hover { background: var(--hover); }

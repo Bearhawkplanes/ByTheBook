@@ -2,7 +2,7 @@
   // Pick a line of the checklist (video clips): the whole checklist in one list, a search box, a tab per section.
   // Click a line, then "Assign here" beside it. ↑/↓ move, Enter assigns, Esc closes.
   import { app } from './app.svelte';
-  import type { Item } from './model';
+  import { isParts, type Item } from './model';
   import Icon from './Icon.svelte';
 
   let { title, start = null, onpick, onclose }: { title: string; start?: string | null; onpick: (id: string) => void; onclose: () => void } = $props();
@@ -11,8 +11,9 @@
   const rows = $derived.by((): Row[] => {
     const out: Row[] = [];
     (app.doc?.sections ?? []).forEach((s, si) => s.items.forEach((it, i) => {
-      out.push({ id: it.id, it, main: true, n: String(i + 1), si });
-      it.steps.forEach((st, j) => out.push({ id: st.id, it: st, main: false, n: `${i + 1}.${j + 1}`, si }));
+      const pre = isParts(s) ? 'P' : '';
+      out.push({ id: it.id, it, main: true, n: `${pre}${i + 1}`, si });
+      it.steps.forEach((st, j) => out.push({ id: st.id, it: st, main: false, n: `${pre}${i + 1}.${j + 1}`, si }));
     }));
     return out;
   });

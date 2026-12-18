@@ -47,6 +47,12 @@ pub struct Summary {
     pub total: i64,
     pub updated: i64,
     pub size: u64,
+    /// Problems not fixed yet.
+    #[serde(default)]
+    pub problems: i64,
+    /// Estimated minutes of work not done yet.
+    #[serde(default)]
+    pub left: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -73,6 +79,10 @@ pub struct Progress {
     pub name: String,
     pub done: i64,
     pub total: i64,
+    #[serde(default)]
+    pub problems: i64,
+    #[serde(default)]
+    pub left: i64,
 }
 
 #[derive(Serialize, Debug)]
@@ -98,6 +108,21 @@ pub struct Folders {
     /// checklist id > folder id
     #[serde(default)]
     pub m: HashMap<String, String>,
+}
+
+/// A line found by searching inside every checklist (main menu).
+#[derive(Serialize, Debug, Clone)]
+pub struct Hit {
+    pub id: String,
+    pub name: String,
+    /// The line's id inside the checklist.
+    pub item: String,
+    /// "1.2.3" and "Section › Main item › Step".
+    pub num: String,
+    pub path: String,
+    /// line, notes, details or problem
+    pub field: String,
+    pub text: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -162,6 +187,8 @@ fn write_progress(conn: &Connection, p: &Progress) -> Res<()> {
     set_meta(conn, "name", &p.name)?;
     set_meta(conn, "done", &p.done.to_string())?;
     set_meta(conn, "total", &p.total.to_string())?;
+    set_meta(conn, "problems", &p.problems.to_string())?;
+    set_meta(conn, "left", &p.left.to_string())?;
     set_meta(conn, "updated", &now_ms().to_string())
 }
 
@@ -260,6 +287,8 @@ impl Store {
             done: num("done"),
             total: num("total"),
             updated: num("updated"),
+            problems: num("problems"),
+            left: num("left"),
             size: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
             id,
         })
@@ -276,6 +305,83 @@ impl Store {
             }
         }
         out.sort_by(|a, b| b.updated.cmp(&a.updated));
+        Ok(out)
+    }
+
+    /// Lines in every checklist of the save folder whose words contain `q` (case ignored).
+    pub fn search(&self, q: &str, max: usize) -> Res<Vec<Hit>> {
+        let q = q.trim().to_lowercase();
+        let mut out = vec![];
+        if q.chars().count() < 2 {
+            return Ok(out);
+        }
+        let mut files: Vec<PathBuf> = std::fs::read_dir(self.dir()).map_err(err)?.flatten().map(|e| e.path())
+            .filter(|p| p.extension().and_then(|x| x.to_str()) == Some(EXT)).collect();
+        files.sort();
+        for p in files {
+            if out.len() >= max {
+                break;
+            }
+            let Ok(c) = open_ro(&p).or_else(|_| open_rw(&p)) else { continue };
+            let Ok(raw) = c.query_row("SELECT json FROM doc WHERE id=1", [], |r| r.get::<_, String>(0)) else { continue };
+            // Most checklists do not contain the words at all: skip them without reading them properly.
+            if !raw.to_lowercase().contains(&q) {
+                continue;
+            }
+            let Ok(doc) = serde_json::from_str::<serde_json::Value>(&raw) else { continue };
+            let id = p.file_stem().and_then(|x| x.to_str()).unwrap_or_default().to_string();
+            let name = get_meta(&c, "name").unwrap_or_else(|| id.clone());
+            let mut found = 0;
+            let st = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let arr = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_array()).cloned().unwrap_or_default();
+            let mut look = |line: &serde_json::Value, num: String, path: String| {
+                let mut add = |field: &str, text: String| {
+                    if found < 50 && out.len() < max {
+                        out.push(Hit { id: id.clone(), name: name.clone(), item: st(line, "id"), num: num.clone(), path: path.clone(), field: field.into(), text });
+                        found += 1;
+                    }
+                };
+                let has = |t: &str| t.to_lowercase().contains(&q);
+                let text = st(line, "text");
+                if has(&text) {
+                    add("line", text);
+                    return;
+                }
+                let desc = st(line, "desc");
+                if has(&desc) {
+                    add("notes", desc);
+                    return;
+                }
+                for k in ["qty", "size", "spec", "srcn"] {
+                    let v = st(line, k);
+                    if has(&v) {
+                        add("details", v);
+                        return;
+                    }
+                }
+                for p in arr(line, "issues") {
+                    let t = st(&p, "text");
+                    if has(&t) {
+                        add("problem", t);
+                        return;
+                    }
+                }
+            };
+            // Numbered as on screen: the parts list (always first) is P1, P2…, the sections after it count from 1.
+            let secs = arr(&doc, "sections");
+            let parts_first = secs.first().map(|x| st(x, "kind") == "parts").unwrap_or(false);
+            for (si, sec) in secs.iter().enumerate() {
+                let stitle = st(sec, "title");
+                let pre = if parts_first && si == 0 { "P".to_string() } else { format!("{}.", if parts_first { si } else { si + 1 }) };
+                for (ii, it) in arr(sec, "items").iter().enumerate() {
+                    let itext = st(it, "text");
+                    look(it, format!("{pre}{}", ii + 1), stitle.clone());
+                    for (k, step) in arr(it, "steps").iter().enumerate() {
+                        look(step, format!("{pre}{}.{}", ii + 1, k + 1), format!("{stitle} › {itext}"));
+                    }
+                }
+            }
+        }
         Ok(out)
     }
 
@@ -762,13 +868,34 @@ mod tests {
     use super::*;
 
     fn prog(name: &str, done: i64) -> Progress {
-        Progress { name: name.into(), done, total: 3 }
+        Progress { name: name.into(), done, total: 3, problems: 0, left: 0 }
     }
 
     fn store() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let s = Store::new(dir.path().to_path_buf()).unwrap();
         (dir, s)
+    }
+
+    #[test]
+    fn search_finds_lines_in_every_checklist_and_problems_show_in_the_list() {
+        let (_d, s) = store();
+        let doc = r#"{"sections":[{"title":"Engine","items":[{"id":"m1","text":"Drain the oil","desc":"","steps":[
+            {"id":"s1","text":"Torque the plug","desc":""},{"id":"s2","text":"Look","desc":"check TORQUE stripe","issues":[]}]}]}]}"#;
+        let mut p = prog("Job A", 0);
+        p.problems = 2;
+        p.left = 95;
+        s.create(doc, &p, None).unwrap();
+        s.create(r#"{"sections":[{"title":"Wings","items":[{"id":"x","text":"Spar","desc":"","steps":[],"issues":[{"text":"torque seal broken"}]}]}]}"#, &prog("Job B", 0), None).unwrap();
+        s.create(r#"{"sections":[{"title":"Parts list","kind":"parts","items":[{"id":"p","text":"Torque seal tube","steps":[]}]},
+            {"title":"Wings","items":[{"id":"w","text":"x","steps":[{"id":"w1","text":"torque it"}]}]}]}"#, &prog("Job C", 0), None).unwrap();
+        let h = s.search("torque", 100).unwrap();
+        let got: Vec<_> = h.iter().map(|x| (x.name.as_str(), x.num.as_str(), x.field.as_str(), x.item.as_str())).collect();
+        assert_eq!(got, vec![("Job A", "1.1.1", "line", "s1"), ("Job A", "1.1.2", "notes", "s2"), ("Job B", "1.1", "problem", "x"), ("Job C", "P1", "line", "p"), ("Job C", "1.1.1", "line", "w1")]);
+        assert_eq!(h[0].path, "Engine › Drain the oil");
+        assert!(s.search("t", 100).unwrap().is_empty());
+        let a = s.list().unwrap().into_iter().find(|x| x.name == "Job A").unwrap();
+        assert_eq!((a.problems, a.left), (2, 95));
     }
 
     #[test]

@@ -19,6 +19,8 @@ function full(): Doc {
   ];
   it.wp = [{ id: 'w', tid: 'wt', name: 'w.jpg', by: 'Pat', at: 123 }];
   it.sign = { by: 'Insp', at: 456 };
+  it.est = 95;
+  it.issues = [{ id: 'p1', text: 'Cracked "boss"\nsee photo', by: 'Pat', at: 7 }, { id: 'p2', text: 'Loose', by: 'Sam', at: 8, fix: { by: 'Pat', at: 9, note: '' } }];
   it.steps.push(mkItem('Tab\there \\ back\u2028slash', { src: 'custom', srcn: 'Notes' }));
   return d;
 }

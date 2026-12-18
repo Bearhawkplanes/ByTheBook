@@ -422,6 +422,88 @@ async fn add_media_data(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res
     app.state::<Store>().add_media(if name.is_empty() { "clip" } else { &name }, if mime.is_empty() { "video/webm" } else { &mime }, data)
 }
 
+/// One sheet of a spreadsheet as plain text cells, for importing a checklist.
+#[derive(serde::Serialize)]
+struct Sheet {
+    name: String,
+    rows: Vec<Vec<String>>,
+}
+
+/// An Excel date number (days since 30 Dec 1899) as 2026-12-17.
+fn excel_date(v: f64) -> String {
+    // Days to a calendar date (Howard Hinnant's method), from 1970-01-01.
+    let z = v.floor() as i64 - 25569 + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// Reads an Excel (or LibreOffice) workbook: every sheet, as text. At most 20,000 rows a sheet.
+#[tauri::command]
+async fn read_sheets(path: String) -> Res<Vec<Sheet>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use calamine::{open_workbook_auto, Data, Reader};
+        let mut wb = open_workbook_auto(&path).map_err(|e| format!("Could not read the spreadsheet: {e}"))?;
+        let mut out = vec![];
+        for name in wb.sheet_names() {
+            let Ok(range) = wb.worksheet_range(&name) else { continue };
+            let rows: Vec<Vec<String>> = range
+                .rows()
+                .take(20_000)
+                .map(|r| {
+                    r.iter()
+                        .map(|c| match c {
+                            Data::Empty => String::new(),
+                            Data::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", *f as i64),
+                            Data::DateTime(d) if d.is_datetime() => excel_date(d.as_f64()),
+                            Data::Error(_) => String::new(),
+                            other => other.to_string().trim().to_string(),
+                        })
+                        .collect()
+                })
+                .collect();
+            if rows.iter().any(|r| r.iter().any(|c| !c.is_empty())) {
+                out.push(Sheet { name, rows });
+            }
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Searching inside every checklist (main menu).
+#[tauri::command]
+async fn search_all(app: AppHandle, q: String) -> Res<Vec<store::Hit>> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Store>().search(&q, 300)).await.map_err(|e| e.to_string())?
+}
+
+/// A work photo taken with the webcam (raw JPEG in the body): shrunk like any work photo, with its preview.
+#[tauri::command]
+async fn add_photo_data(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res<Photo> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("No data".into()) };
+    let name = pct_decode(request.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("camera.jpg"));
+    let data = data.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Store>();
+        let pr = photos::process(data, true, true);
+        let full = s.add_media(&name, "image/jpeg", &pr.data)?;
+        let tid = match pr.thumb {
+            Some(t) => s.add_media(&format!("preview of {name}"), "image/jpeg", &t)?.id,
+            None => full.id.clone(),
+        };
+        Ok(Photo { id: full.id, tid, name })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn pct_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -582,6 +664,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             save_pdf,
+            search_all,
+            read_sheets,
+            add_photo_data,
             stress_info,
             stress_note,
             stress_quit,
@@ -622,4 +707,27 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running ByTheBook");
+}
+
+#[cfg(test)]
+mod sheet_tests {
+    #[test]
+    fn excel_dates_read_as_calendar_dates() {
+        assert_eq!(super::excel_date(46373.0), "2026-12-17");
+        assert_eq!(super::excel_date(1.0), "1899-12-31");
+        assert_eq!(super::excel_date(25569.0), "1970-01-01");
+    }
+}
+
+#[cfg(test)]
+mod sheet_file_tests {
+    #[test]
+    fn reads_the_example_workbook() {
+        let p = concat!(env!("CARGO_MANIFEST_DIR"), "/../samples/import-example.xlsx").to_string();
+        let s = tauri::async_runtime::block_on(super::read_sheets(p)).unwrap();
+        assert_eq!(s.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["Annual", "Parts"]);
+        assert_eq!(s[0].rows[0][1], "Task");
+        assert_eq!(s[0].rows[2][3], "12");
+        assert_eq!(s[0].rows[9][7], "2026-12-17");
+    }
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { app } from './app.svelte';
-  import { progress, sectionProgress, type Item } from './model';
+  import { progress, sectionProgress, estOfSection, fmtEst, isParts, secNo, type Item } from './model';
   import Lazy from './Lazy.svelte';
   import { provideLazy } from './lazy';
   import ItemRow from './ItemRow.svelte';
@@ -96,6 +97,17 @@
     const s = app.addSection(after);
     if (s) app.focusLater(s.id);
   }
+  // The "More…" menu next to "+ Section": special sections. Only the parts list for now.
+  let moreOpen = $state(false);
+  const hasParts = $derived(isParts(doc.sections[0]));
+  function newParts() {
+    moreOpen = false;
+    const it = app.addParts();
+    if (it) app.focusLater(it.id);
+    tick().then(() => listEl?.scrollTo({ top: 0 }));
+  }
+  function toggleParts(s: (typeof doc.sections)[number]) { s.shut = !s.shut; app.touch(); }
+
   function newItem(si: number) {
     const it = app.addItem(doc.sections[si]);
     app.focusLater(it.id);
@@ -175,14 +187,14 @@
     settings: () => (app.settingsOpen = true),
     menu: () => (menuOpen = !menuOpen),
     home: () => app.leave(),
-    ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`sec${i + 1}`, () => { const s = doc.sections[i]; if (s) { if (s.items[0]) goRow(s.items[0].id, true); jump(s.id); } }])),
+    ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`sec${i + 1}`, () => { const s = doc.sections[isParts(doc.sections[0]) ? i + 1 : i]; if (s) { if (s.items[0]) goRow(s.items[0].id, true); jump(s.id); } }])),
   };
 
   function key(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing) return;
     if (menuOpen && e.key === 'Escape') { e.preventDefault(); menuOpen = false; return; }
     if (app.pickPage && e.key === 'Escape' && !app.pdfBig) { e.preventDefault(); app.pickPage = null; return; }
-    if (app.ask || app.importOpen || app.logOpen || app.settingsOpen || app.galleryOpen || app.viewer || app.exportOpen || app.printing || app.pdfBig || app.videoOpen || app.backupsFor || app.keysOpen || app.peopleOpen) return;
+    if (app.ask || app.importOpen || app.logOpen || app.settingsOpen || app.galleryOpen || app.viewer || app.exportOpen || app.printing || app.pdfBig || app.videoOpen || app.backupsFor || app.keysOpen || app.peopleOpen || app.problemsOpen || app.partsOpen || app.camera || app.sheetFrom) return;
     const t = e.target as HTMLElement;
     const typing = !!t.closest?.('input,textarea,select,[contenteditable]');
     if (e.key === 'Escape' && t === searchEl) { app.search = ''; t.blur(); return; }
@@ -252,6 +264,12 @@
   }
   function menu(run: () => void) { menuOpen = false; run(); }
 
+  async function importSheet() {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const f = await open({ filters: [{ name: 'Spreadsheets (Excel, CSV)', extensions: ['xlsx', 'xlsm', 'xls', 'ods', 'csv', 'tsv'] }] });
+    if (typeof f === 'string') app.sheetFrom = f;
+  }
+
   // The bar between the list and the right-hand side: drag it, or use ←/→ on it.
   const MIN_LEFT = 380, MIN_RIGHT = 340;
   let bodyEl: HTMLDivElement | undefined = $state();
@@ -294,7 +312,10 @@
 <svelte:window onkeydown={key} onmousedowncapture={(e) => {
   const t = e.target as HTMLElement;
   if (t.closest?.('.panel')) app.side = 'right'; else if (t.closest?.('.list, .tabs')) app.side = 'list';
-}} onmousedown={(e) => { if (menuOpen && !(e.target as HTMLElement).closest('.menuwrap')) menuOpen = false; }} />
+}} onmousedown={(e) => {
+  if (menuOpen && !(e.target as HTMLElement).closest('.menuwrap')) menuOpen = false;
+  if (moreOpen && !(e.target as HTMLElement).closest('.morewrap')) moreOpen = false;
+}} />
 
 <div class="screen" role="presentation"
   onfocusin={(e) => { if ((e.target as HTMLElement).matches('input:not(.search),textarea,select')) app.pendFrom(e.target); }}
@@ -302,7 +323,7 @@
   onchange={(e) => { if (!(e.target as HTMLElement).matches('.search')) { app.pendCommit(e.target); app.touch(); } }}>
   <header>
     <div class="lft">
-      <button class="back" onclick={() => app.leave()} title="Back to all checklists"><Icon name="back" />Checklists</button>
+      <button class="back" onclick={() => app.leave()} title="Back to all checklists"><Icon name="back" /><span class="tl">Checklists</span></button>
       <div class="menuwrap">
         <button class="tool" class:open={menuOpen} aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
           <Icon name="list" size={16} />Menu
@@ -310,16 +331,20 @@
         {#if menuOpen}
           <div class="menu" role="menu">
             <button role="menuitem" onclick={() => menu(() => (app.galleryOpen = true))}><Icon name="camera" size={16} /><span>Work photos</span><kbd>{photoCount || ''}</kbd></button>
+            <button role="menuitem" onclick={() => menu(() => (app.problemsOpen = true))}><Icon name="flag" size={16} /><span>Problems</span><kbd>{prog.problems || ''}</kbd></button>
+            <button role="menuitem" onclick={() => menu(() => (app.partsOpen = true))}><Icon name="parts" size={16} /><span>Parts list</span><kbd></kbd></button>
             <button role="menuitem" onclick={() => menu(() => (app.logOpen = true))}><Icon name="log" size={16} /><span>Activity log</span><kbd>{keyText('log')}</kbd></button>
             <button role="menuitem" onclick={() => menu(() => (app.exportOpen = true))}><Icon name="print" size={16} /><span>Print or export</span><kbd>{keyText('export')}</kbd></button>
             <hr />
             <button role="menuitem" onclick={() => menu(() => (app.importOpen = true))}><Icon name="import" size={16} /><span>Import text</span><kbd></kbd></button>
+            <button role="menuitem" onclick={() => menu(importSheet)}><Icon name="sheet" size={16} /><span>Import a spreadsheet</span><kbd></kbd></button>
             <button role="menuitem" onclick={() => menu(() => (app.backupsFor = { id: app.id!, name: doc.name, done: prog.done, total: prog.total, updated: 0, size: 0 }))}><Icon name="history" size={16} /><span>Backups</span><kbd></kbd></button>
             <button role="menuitem" onclick={() => menu(() => app.exportOpenCopy(false))}><Icon name="share" size={16} /><span>Save a copy…</span><kbd></kbd></button>
             <hr />
             {#if app.editing && doc.pdfs.length}
               <button role="menuitem" onclick={() => menu(() => app.pdfForUnlinked())}><Icon name="book" size={16} /><span>Set PDF for lines without one…</span><kbd></kbd></button>
             {/if}
+            <button role="menuitem" onclick={() => menu(() => app.setShop(!app.shop))}><Icon name="hand" size={16} /><span>Shop-floor mode</span><kbd>{app.shop ? 'On' : ''}</kbd></button>
             <button role="menuitem" onclick={() => menu(() => (app.keysOpen = true))}><Icon name="keyboard" size={16} /><span>Shortcuts…</span><kbd></kbd></button>
             <button role="menuitem" onclick={() => menu(() => (app.peopleOpen = true))}><Icon name="user" size={16} /><span>People…</span><kbd></kbd></button>
             <hr />
@@ -336,8 +361,10 @@
       {/if}
       <div class="stats">
         <span class="meter"><i style:width="{pct}%"></i></span>
-        <span>{prog.done} of {prog.total} items</span><span class="sep">·</span>
-        <span>{secsDone} of {doc.sections.length} sections</span>
+        <span>{prog.done} of {prog.total} items</span>
+        <span class="sep s-sec">·</span><span class="s-sec">{secsDone} of {doc.sections.length} sections</span>
+        {#if prog.left}<span class="sep s-left">·</span><span class="s-left" title="Estimated time of the work not done yet">~{fmtEst(prog.left)} left</span>{/if}
+        {#if prog.problems}<button class="probbtn" onclick={() => (app.problemsOpen = true)} title="{prog.problems} open problem{prog.problems > 1 ? 's' : ''}"><Icon name="flag" size={13} />{prog.problems}<span class="pw"> problem{prog.problems > 1 ? 's' : ''}</span></button>{/if}
         <span class="saved" class:show={savedShow}>Saved</span>
       </div>
     </div>
@@ -347,10 +374,10 @@
       </button>
       <button class="tool" class:on={app.editing} aria-pressed={app.editing} onclick={() => (app.editing = !app.editing)}
         title={app.editing ? 'Back to checking off work (Ctrl+E)' : 'Change the steps, pictures and PDFs (Ctrl+E)'}>
-        <Icon name={app.editing ? 'check' : 'pencil'} size={15} />{app.editing ? 'Done editing' : 'Edit'}
+        <Icon name={app.editing ? 'check' : 'pencil'} size={15} />{#if app.editing}<span class="long">Done editing</span><span class="short">Done</span>{:else}Edit{/if}
       </button>
-      <button class="tool" onclick={openPdf} title="The PDF screen: read the manual, name pages and link pages to steps"><Icon name="book" size={16} />PDF</button>
-      <button class="tool" onclick={() => (app.videoOpen = true)} title="The video player: add videos and put clips on steps"><Icon name="video" size={17} />Video</button>
+      <button class="tool" onclick={openPdf} title="The PDF screen: read the manual, name pages and link pages to steps"><Icon name="book" size={16} /><span class="tl">PDF</span></button>
+      <button class="tool" onclick={() => (app.videoOpen = true)} title="The video player: add videos and put clips on steps"><Icon name="video" size={17} /><span class="tl">Video</span></button>
       <button class="tool cog" onclick={() => (app.settingsOpen = true)} title="Settings" aria-label="Settings"><Icon name="gear" size={24} stroke={1.75} /></button>
     </div>
   </header>
@@ -373,7 +400,7 @@
           {#each doc.sections as s, i (s.id)}
             {@const p = sectionProgress(s)}
             <button data-tab={s.id} class:on={current === s.id} class:done={p.total > 0 && p.done === p.total} onclick={() => jump(s.id)}>
-              <span class="tn">{#if p.total > 0 && p.done === p.total}<Icon name="check" size={12} />{:else}{i + 1}{/if}</span>{s.title || 'Untitled'}
+              <span class="tn">{#if p.total > 0 && p.done === p.total}<Icon name="check" size={12} />{:else if isParts(s)}<Icon name="parts" size={13} />{:else}{secNo(doc, i)}{/if}</span>{s.title || 'Untitled'}
             </button>
           {/each}
           <i class="ind" style:transform="translateX({ind.x}px)" style:width="{ind.w}px"></i>
@@ -409,39 +436,53 @@
       <div class="list" class:kside={app.side === 'list'} class:picking={!!app.pickPage} bind:this={listEl} onscroll={onScroll} role="tree" aria-label="Checklist">
         {#each doc.sections as s, si (s.id)}
           {@const p = sectionProgress(s)}
-          <div class="sec" class:done={p.total > 0 && p.done === p.total} data-sec={s.id}>
+          {@const parts = isParts(s)}
+          <div class="sec" class:parts class:shut={parts && s.shut} class:done={p.total > 0 && p.done === p.total} data-sec={s.id}>
             <div class="sechead">
+              {#if parts}
+                <button class="secfold" class:shut={s.shut} onclick={() => toggleParts(s)} aria-expanded={!s.shut}
+                  title={s.shut ? 'Show the parts list' : 'Minimize the parts list'}><Icon name="down" size={18} /></button>
+              {/if}
               <div class="sl">
-                <span class="label">Section {si + 1}{s.sign ? ' · sign-off' : ''}</span>
+                <span class="label">{#if parts}{s.items.length} {s.items.length === 1 ? 'part' : 'parts'}{:else}Section {secNo(doc, si)}{s.sign ? ' · sign-off' : ''}{/if}</span>
                 {#if app.editing}
                   <input class="sectitle" data-input={s.id} bind:value={s.title} placeholder="Section name"
                     onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); newItem(si); } }} />
                 {:else}
                   <h2>{s.title || 'Untitled'}</h2>
+                  {#if p.total}
+                    {@const e = estOfSection(s)}
+                    <span class="secmeta">
+                      <span class="secprog" class:full={p.done === p.total}>{#if p.done === p.total}<Icon name="check" size={13} stroke={2.4} />{/if}{p.done} of {p.total} done</span>
+                      {#if e.left}<span class="dot">·</span><span class="secest" title="Estimated time left in this section"><Icon name="clock" size={13} />{fmtEst(e.left)} left</span>{/if}
+                    </span>
+                  {/if}
                 {/if}
               </div>
               {#if app.editing}
                 <span class="sectools">
-                  <label class="signopt"><input type="checkbox" bind:checked={s.sign} />Sign-off</label>
-                  <button class="btn sm ghost" title="Move section up" onclick={() => app.move(doc.sections, si, -1)}><Icon name="up" size={15} /></button>
-                  <button class="btn sm ghost" title="Move section down" onclick={() => app.move(doc.sections, si, 1)}><Icon name="dn" size={15} /></button>
-                  <button class="btn sm ghost danger" title="Delete section" onclick={() => app.removeSection(si)}><Icon name="trash" size={15} /></button>
+                  {#if !parts}
+                    <label class="signopt"><input type="checkbox" bind:checked={s.sign} />Sign-off</label>
+                    <button class="btn sm ghost" title="Move section up" disabled={si === 0 || isParts(doc.sections[si - 1])} onclick={() => app.move(doc.sections, si, -1)}><Icon name="up" size={15} /></button>
+                    <button class="btn sm ghost" title="Move section down" disabled={si === doc.sections.length - 1} onclick={() => app.move(doc.sections, si, 1)}><Icon name="dn" size={15} /></button>
+                  {/if}
+                  <button class="btn sm ghost danger" title={parts ? 'Delete the parts list' : 'Delete section'} onclick={() => app.removeSection(si)}><Icon name="trash" size={15} /></button>
                 </span>
-              {:else if p.total}
-                <span class="secprog" class:full={p.done === p.total}>{p.done} / {p.total}</span>
               {/if}
             </div>
-            {#each s.items as it, ii (it.id)}
-              <Lazy key="{it.id}:{app.editing ? 'e' : 'v'}" est={rowGuess(it)} force={holds(it)}>
-                <ItemRow sec={s} item={it} n={String(ii + 1)} />
-              </Lazy>
-            {/each}
-            {#if app.editing}
-              <div class="adds">
-                <button class="add" onclick={() => newItem(si)}><Icon name="plus" size={15} />Main item</button>
-              </div>
-            {:else if !s.items.length}
-              <p class="muted pad">No items in this section yet. Switch to Edit to add some.</p>
+            {#if !(parts && s.shut)}
+              {#each s.items as it, ii (it.id)}
+                <Lazy key="{it.id}:{app.editing ? 'e' : 'v'}" est={rowGuess(it)} force={holds(it)}>
+                  <ItemRow sec={s} item={it} n={parts ? `P${ii + 1}` : String(ii + 1)} />
+                </Lazy>
+              {/each}
+              {#if app.editing}
+                <div class="adds">
+                  <button class="add" onclick={() => newItem(si)}><Icon name="plus" size={15} />{parts ? 'Part' : 'Main item'}</button>
+                </div>
+              {:else if !s.items.length}
+                <p class="muted pad">{parts ? 'No parts yet. Switch to Edit to add some.' : 'No items in this section yet. Switch to Edit to add some.'}</p>
+              {/if}
             {/if}
           </div>
         {/each}
@@ -456,7 +497,19 @@
             </div>
           </div>
         {:else if app.editing}
-          <button class="add bottom" onclick={() => newSection()}><Icon name="plus" size={15} />Section</button>
+          <div class="bottomadds">
+            <button class="add bottom" onclick={() => newSection()}><Icon name="plus" size={15} />Section</button>
+            <div class="morewrap">
+              <button class="add bottom" class:open={moreOpen} aria-haspopup="menu" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}>More…<Icon name="down" size={14} /></button>
+              {#if moreOpen}
+                <div class="menu up" role="menu">
+                  <button role="menuitem" onclick={newParts}>
+                    <Icon name="parts" size={16} /><span>Parts list<small>{hasParts ? 'Already added: go to it' : 'Goes at the very top'}</small></span>
+                  </button>
+                </div>
+              {/if}
+            </div>
+          </div>
         {/if}
       </div>
     </section>
@@ -482,7 +535,7 @@
   .back:hover { background: var(--bar-2); color: var(--bar-ink); }
   .title { min-width: 0; max-width: 560px; text-align: center; display: flex; flex-direction: column; align-items: center; }
   .name { font-family: var(--font-display); font-size: 19px; font-weight: 600; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-  input.name { width: 420px; max-width: 100%; text-align: center; background: var(--bar-2); border: 1px solid transparent; color: var(--bar-ink); border-radius: 4px; padding: 1px 6px; }
+  input.name { width: clamp(200px, 32vw, 420px); max-width: 100%; text-align: center; background: var(--bar-2); border: 1px solid transparent; color: var(--bar-ink); border-radius: 4px; padding: 1px 6px; }
   input.name:focus { outline: none; border-color: var(--bar-accent); }
   .stats { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--bar-ink-2); margin-top: 2px; }
   .stats .meter { width: 90px; background: var(--bar-2); }
@@ -494,6 +547,10 @@
   .who { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 5px; border: 1px solid var(--bar-2); border-radius: 17px; background: none; color: var(--bar-ink); font-size: 13.5px; margin: 0 4px; }
   .who:hover { background: var(--bar-2); }
   .av { width: 24px; height: 24px; border-radius: 50%; background: var(--bar-accent); color: var(--bar); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .tool, .who, .back { flex: none; white-space: nowrap; }
+  .tool .short { display: none; }
+  .stats { white-space: nowrap; }
+  .stats .probbtn { margin-left: 4px; }
   .tool { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border: 1px solid color-mix(in srgb, var(--bar-ink) 22%, transparent); border-radius: var(--radius); background: none; color: var(--bar-ink); font-weight: 500; }
   .tool:hover { background: var(--bar-2); }
   .tool.on, .tool.open { border-color: var(--bar-accent); background: color-mix(in srgb, var(--bar-accent) 16%, var(--bar)); color: color-mix(in srgb, var(--bar-accent) 55%, var(--bar-ink)); }
@@ -534,19 +591,43 @@
   .list.kside { border-top-color: var(--accent); }
   .sec { content-visibility: auto; contain-intrinsic-size: auto 600px; border-left: 4px solid transparent; transition: border-color 0.2s; }
   .sec.done { border-left-color: var(--go); }
-  .sechead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: end; gap: 12px; padding: 20px 18px 10px; border-bottom: 1.5px solid var(--ink); position: sticky; top: 0; background: var(--sheet); z-index: 2; }
+  /* A band of its own, with room above it, so a heading is never read as the end of the section above. */
+  .sec + .sec { margin-top: 34px; }
+  .sechead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 12px; padding: 14px 18px 12px;
+    border-top: 1px solid var(--rule-2); border-bottom: 2px solid var(--ink); position: sticky; top: 0; z-index: 2;
+    background: color-mix(in srgb, var(--ink) 5%, var(--sheet)); box-shadow: 0 6px 12px -10px var(--shadow); }
+  .sec:first-child .sechead { border-top-color: transparent; }
+  .secmeta { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 13px; color: var(--ink-3); }
+  .secmeta .dot { opacity: 0.6; }
   .sechead::before { content: ''; }
+  .sec.parts .sechead::before { display: none; }
+  .secfold { justify-self: start; align-self: center; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid var(--rule-2); border-radius: var(--radius); background: var(--paper); color: var(--ink-2); transition: transform 0.15s; }
+  .secfold:hover { color: var(--ink); border-color: var(--ink-3); }
+  .secfold.shut { transform: rotate(-90deg); }
+  .sec.parts { border-left-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+  .sec.parts.done { border-left-color: var(--go); }
+  .sec.parts.shut { contain-intrinsic-size: auto 80px; }
+  .sec.parts.shut .sechead { border-bottom-width: 1px; padding-bottom: 12px; }
   .sl { min-width: 0; text-align: center; display: flex; flex-direction: column; align-items: center; }
-  .sectools, .secprog { justify-self: end; }
+  .sectools { justify-self: end; }
   .sechead h2 { font-size: 20px; }
   .sectitle { font-family: var(--font-display); font-size: 20px; font-weight: 600; width: min(420px, 100%); text-align: center; border: 1px solid transparent; background: none; padding: 0 6px; border-radius: 4px; }
   .sectitle:hover { border-color: var(--rule-2); }
   .sectitle:focus { outline: none; border-color: var(--accent); }
-  .secprog { font-size: 13px; color: var(--ink-2); font-weight: 600; }
+  .secprog { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-2); font-weight: 600; }
   .secprog.full { color: var(--go); }
+  .secest { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--ink-3); }
+  .probbtn { display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: 10px; padding: 1px 8px; background: var(--stop); color: #fff; font-weight: 700; font-size: 12px; }
   .sectools { display: flex; align-items: center; gap: 2px; }
   .signopt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); margin-right: 8px; }
-  .adds { display: flex; gap: 4px; padding: 4px 14px 10px; }
+  .adds { display: flex; gap: 4px; padding: 4px 14px 10px; justify-content: center; }
+  .bottomadds { display: flex; justify-content: center; gap: 10px; margin: 18px 10px; }
+  .bottomadds .add.bottom { margin: 0; }
+  .add.open { background: var(--hover-2); color: var(--ink); }
+  .morewrap { position: relative; }
+  .menu.up { top: auto; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; }
+  .menu small { display: block; font-size: 12px; color: var(--ink-3); }
+  .menu.up button { height: auto; padding: 7px 10px; }
   .add { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 0; background: none; color: var(--ink-2); font-size: 13.5px; border-radius: var(--radius); }
   .add:hover { background: var(--hover-2); color: var(--ink); }
   .add.bottom { margin: 18px 10px; border: 1px dashed var(--rule-2); }
@@ -563,5 +644,17 @@
   .bulk { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--accent-tint); border-bottom: 1px solid var(--rule); font-size: 13.5px; flex-wrap: wrap; }
   .bulk .sp { flex: 1; }
   .bulk select { appearance: auto; }
-  @media (max-width: 1280px) { .wn { display: none; } .who { padding-right: 5px; } }
+  @media (max-width: 1280px) { .wn { display: none; } .who { padding-right: 5px; } .s-sec { display: none; } }
+  /* Smaller screens: shorter words, then icons only (each button still says what it does when pointed at). */
+  @media (max-width: 1150px) {
+    .tool .long { display: none; } .tool .short { display: inline; }
+    .s-left, .pw { display: none; }
+    .stats .meter { width: 60px; }
+  }
+  @media (max-width: 980px) {
+    .tl { display: none; }
+    .tool { padding: 0 9px; }
+    .back { padding: 0 6px; }
+    header { gap: 10px; }
+  }
 </style>

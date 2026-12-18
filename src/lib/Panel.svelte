@@ -3,7 +3,7 @@
   // Right side: details, pictures and the PDF manual for the selected line.
   import { app, type Tab } from './app.svelte';
   import { api, mediaUrl, thumbUrl } from './api';
-  import { fmtTime } from './model';
+  import { fmtTime, fmtEst, parseEst, estOf } from './model';
   import type { PhotoRef } from './app.svelte';
   import Icon from './Icon.svelte';
   import PdfViewer from './PdfViewer.svelte';
@@ -157,6 +157,18 @@
       <div class="grid">
         <label class="field"><span>Quantity</span><input bind:value={it.qty} readonly={ro} /></label>
         <label class="field"><span>Size</span><input bind:value={it.size} readonly={ro} /></label>
+        <label class="field">
+          <span>Estimated time</span>
+          {#key it.est}
+            <input value={fmtEst(it.est)} readonly={ro} placeholder={ro ? '' : 'Like 45m or 1h 30m'}
+              onchange={(e) => {
+                const v = parseEst(e.currentTarget.value);
+                if (v === null) { app.say('Write the time like 45m, 1h 30m, 1:30 or 2h.'); e.currentTarget.value = fmtEst(it.est); return; }
+                it.est = v; app.touch();
+              }} />
+          {/key}
+          {#if !w.parent && it.steps.some((x) => x.est)}<small class="muted">With its steps: {fmtEst(estOf(it).all)}{estOf(it).left !== estOf(it).all ? `, ${fmtEst(estOf(it).left) || 'nothing'} left` : ''}</small>{/if}
+        </label>
         <label class="field wide"><span>{app.doc?.mech ? 'Torque / spec / limits' : 'Values / limits'}</span><input bind:value={it.spec} readonly={ro} /></label>
         <label class="field"><span>PDF pages</span><input bind:value={it.page} readonly={ro} placeholder={w.parent?.page ? `${w.parent.page} (main item)` : 'Like 12, or 3, 7-9'} /></label>
         <label class="field">
@@ -179,6 +191,26 @@
         {/if}
       </div>
 
+      <div class="probs">
+        <div class="ph"><Icon name="flag" size={16} /><b>Problems</b>
+          <button class="btn sm" onclick={() => app.reportProblem(it.id)}><Icon name="plus" size={14} />Report a problem</button>
+        </div>
+        {#each it.issues as p (p.id)}
+          <div class="prob" class:fixed={!!p.fix}>
+            <div class="pt">{p.text}</div>
+            <div class="pm">Reported by <b>{p.by}</b>, {fmtTime(p.at)}</div>
+            {#if p.fix}
+              <div class="pm fx"><Icon name="check" size={14} stroke={2.2} />Fixed by <b>{p.fix.by}</b>, {fmtTime(p.fix.at)}{#if p.fix.note}: {p.fix.note}{/if}</div>
+            {:else}
+              <div class="pa"><button class="btn sm go" onclick={() => app.fixProblem(it.id, p.id)}><Icon name="check" size={14} />Mark fixed</button>
+                {#if app.editing}<button class="btn sm ghost danger" onclick={() => app.removeProblem(it.id, p.id)}>Remove</button>{/if}</div>
+            {/if}
+          </div>
+        {:else}
+          <p class="muted none">None. Found something wrong while doing this? Report it, and it is flagged until fixed.</p>
+        {/each}
+      </div>
+
       <div class="pdfbtns">
         {#if app.doc?.pdfs.length}
           <button class="btn" onclick={() => setTab('pdf')}><Icon name="book" size={16} />{it.page || w.parent?.page ? `Show page ${it.page || w.parent?.page} in the PDF tab` : 'Add PDF pages to this line'}</button>
@@ -190,7 +222,8 @@
       <div class="pbar">
         <span class="muted">{signed ? 'Signed off: photos can still be added, not removed.' : 'Proof that the work was done, with who added it and when.'}</span>
         <span class="sp"></span>
-        <button class="btn sm primary" onclick={() => app.addWorkPhotos(it.id)}><Icon name="camera" size={15} />Add work photos</button>
+        <button class="btn sm" onclick={() => (app.camera = { id: it.id, kind: 'wp' })} title="Take photos with a webcam or a tablet's camera"><Icon name="camera" size={15} />Camera</button>
+        <button class="btn sm primary" onclick={() => app.addWorkPhotos(it.id)}><Icon name="file" size={15} />Add from files</button>
       </div>
       {#if !wps.length}
         <div class="none">
@@ -224,7 +257,7 @@
         </div>
         {#if it.media.length}<span class="muted">{view === 'fit' ? `${pic + 1} of ${it.media.length}` : `${it.media.length} ${it.media.length === 1 ? 'picture or clip' : 'pictures and clips'}`}</span>{/if}
         <span class="sp"></span>
-        {#if app.editing}<button class="btn sm" onclick={addPictures}><Icon name="plus" size={14} />Add pictures</button>{/if}
+        {#if app.editing}<button class="btn sm" onclick={() => (app.camera = { id: it.id, kind: 'pic' })} title="Take pictures with a webcam"><Icon name="camera" size={14} />Camera</button><button class="btn sm" onclick={addPictures}><Icon name="plus" size={14} />Add pictures</button>{/if}
       </div>
       {#snippet eye()}
         <button class="btn sm eye" class:on={app.annHidden} aria-pressed={app.annHidden} onclick={() => (app.annHidden = !app.annHidden)}
@@ -260,7 +293,7 @@
       {#if !it.media.length}
         <div class="none">
           <p>No pictures on this line.</p>
-          {#if app.editing}<button class="btn" onclick={addPictures}><Icon name="image" size={16} />Add pictures</button>
+          {#if app.editing}<button class="btn" onclick={addPictures}><Icon name="image" size={16} />Add pictures</button><button class="btn" onclick={() => (app.camera = { id: it.id, kind: 'pic' })}><Icon name="camera" size={16} />Camera</button>
           {:else}<p class="muted">Switch to Edit to add some.</p>{/if}
         </div>
       {:else if view === 'fit'}
@@ -329,6 +362,18 @@
   .notes { margin: 0; white-space: pre-wrap; font-size: 15px; line-height: 1.55; padding: 12px 14px; background: var(--sheet); border-left: 3px solid var(--rule-2); }
   .status { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius); font-size: 13.5px; }
   .status.ok { background: var(--go-tint); color: var(--go); }
+  .probs { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--rule); padding-top: 12px; }
+  .ph { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+  .ph .btn { margin-left: auto; }
+  .prob { border: 1px solid color-mix(in srgb, var(--stop) 45%, var(--rule)); border-left: 4px solid var(--stop); border-radius: var(--radius); padding: 8px 12px; background: color-mix(in srgb, var(--stop) 7%, var(--sheet)); }
+  .prob.fixed { border-color: var(--rule); border-left-color: var(--go); background: var(--sheet); }
+  .prob.fixed .pt { color: var(--ink-2); }
+  .pt { font-weight: 600; white-space: pre-wrap; }
+  .pm { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+  .pm.fx { color: var(--go); display: flex; align-items: center; gap: 5px; }
+  .pa { display: flex; gap: 6px; margin-top: 8px; }
+  .btn.go { background: var(--go); border-color: var(--go); color: #fff; }
+  .probs .none { margin: 0; font-size: 13px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
   .grid .wide { grid-column: 1 / -1; }
   .pdfbtns .btn { align-self: flex-start; }

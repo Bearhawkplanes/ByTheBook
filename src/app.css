@@ -138,3 +138,22 @@ input, textarea, select { font: inherit; color: var(--ink); }
   .shell { display: none !important; }
   .print-root { display: block !important; }
 }
+
+/* Shop-floor mode (Settings > Appearance, or the checklist menu): bigger targets for a touch screen,
+   a PC on the shop floor, or working with gloves on. */
+html.shop body { font-size: 16.5px; }
+html.shop .ck { width: 34px !important; height: 34px !important; border-width: 2px !important; border-radius: 7px !important; }
+html.shop .ck svg { width: 22px; height: 22px; }
+html.shop .item .row { min-height: 62px !important; gap: 14px !important; padding-top: 8px !important; padding-bottom: 8px !important; }
+html.shop .item .txt { font-size: 17px; }
+html.shop .item .fold { width: 40px !important; height: 40px !important; }
+html.shop .item .count { min-width: 48px; height: 32px; font-size: 14px; }
+html.shop .item .meta > span { height: 28px !important; font-size: 14px; }
+html.shop .btn { min-height: 44px; padding-left: 16px; padding-right: 16px; font-size: 15px; }
+html.shop .btn.sm { min-height: 40px; font-size: 14px; }
+html.shop .tabs button { height: 46px !important; padding: 0 18px !important; font-size: 15.5px !important; }
+html.shop .panel nav button, html.shop .panel .ptabs button { min-height: 46px; font-size: 15px; }
+html.shop input, html.shop select, html.shop textarea { font-size: 16px; }
+html.shop .field input, html.shop .field select { min-height: 42px; }
+html.shop ::-webkit-scrollbar { width: 20px; height: 20px; }
+

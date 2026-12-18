@@ -5,7 +5,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { VIDEO_EXT, isVideoPath } from './video';
 import { docJsonSoft, undoJson } from './serial';
 import { api, type Summary, type LogEntry, type Folders, type Folder } from './api';
-import { type Doc, type Item, type Section, type WorkPhoto, mkItem, mkSection, mkDoc, fixDoc, progress, usedMedia, clearProgress, complete, pageList, addPage, removePage, pdfOf } from './model';
+import { type Doc, type Item, type Section, type WorkPhoto, type Issue, uid, mkItem, mkSection, mkParts, lineNo, mkDoc, fixDoc, progress, usedMedia, clearProgress, complete, pageList, addPage, removePage, pdfOf } from './model';
 
 import type { PrintOpts } from './printdoc';
 export type { PrintOpts };
@@ -48,6 +48,13 @@ class AppState {
   /** The loading screen (Busy.svelte): what is happening, while something slow runs. */
   busy = $state.raw<{ title: string; detail?: string } | null>(null);
   zoom = $state(Number(localStorage.getItem('btb.zoom')) || 1);
+  /** Shop-floor mode: bigger check boxes, rows and buttons, for touch screens and gloves (app.css html.shop). */
+  shop = $state(localStorage.getItem('btb.shop') === '1');
+  setShop(on: boolean) {
+    this.shop = on;
+    localStorage.setItem('btb.shop', on ? '1' : '0');
+    document.documentElement.classList.toggle('shop', on);
+  }
   dropHint = $state<string | null>(null);
   multi = $state<string[]>([]); // lines picked together with Ctrl/Shift click (Edit mode)
   multiSet = $derived(new Set(this.multi));
@@ -313,6 +320,10 @@ class AppState {
   async importFiles(paths: string[]) {
     let last: string | null = null;
     let n = 0;
+    const sheets = paths.filter((p) => SHEET_EXT.test(p));
+    paths = paths.filter((p) => !SHEET_EXT.test(p));
+    if (sheets.length) this.sheetFrom = sheets[0];
+    if (sheets.length > 1) this.say('Spreadsheets are imported one at a time.');
     for (const p of paths) {
       try {
         if (/\.btb$/i.test(p)) { last = (await api.importFile(p, this.folder)).id; n++; }
@@ -323,7 +334,7 @@ class AppState {
           if (!r.doc.sections.length) { this.say(`Nothing to import in ${name}.`); continue; }
           last = (await api.create(JSON.stringify(r.doc), progress(r.doc), this.folder)).id;
           n++;
-        } else this.say(`Can't import ${p.split(/[\\/]/).pop()}: use a .btb, .txt, .md or .json file.`);
+        } else this.say(`Can't import ${p.split(/[\\/]/).pop()}: use a .btb, .txt, .md, .json, Excel or CSV file.`);
       } catch (e) { this.fail(e); }
     }
     await this.refresh();
@@ -367,12 +378,18 @@ class AppState {
       await this.flush();
       // The steps already done in the demo, in the activity log too.
       const done: LogEntry[] = [];
-      for (const sec of this.doc.sections) for (const it of sec.items) {
+      const line = (it: Item) => {
         if (it.done) done.push({ at: it.at, who: it.by, event: 'checked', item: it.text, detail: '' });
         if (it.sign) done.push({ at: it.sign.at, who: it.sign.by, event: 'signed off', item: it.text, detail: '' });
-      }
+        for (const p of it.issues) {
+          done.push({ at: p.at, who: p.by, event: 'problem reported', item: it.text, detail: p.text });
+          if (p.fix) done.push({ at: p.fix.at, who: p.fix.by, event: 'problem fixed', item: it.text, detail: `${p.text}${p.fix.note ? ` → ${p.fix.note}` : ''}` });
+        }
+      };
+      for (const sec of this.doc.sections) for (const it of sec.items) { line(it); it.steps.forEach(line); }
+      done.sort((a, b) => a.at - b.at);
       if (done.length) await api.logAdd(done);
-      this.say('Demo checklist added. Open the Menu or press Edit to look around; delete it from the main menu when you are done.');
+      this.say('Demo checklist added. It has a parts list at the top, estimated times, and problems (see the red flags). Delete it from the main menu when you are done.');
     } catch (e) { this.fail(e); }
   }
 
@@ -381,6 +398,12 @@ class AppState {
     const big = (s?.size ?? 0) > 50e6 ? `${(s!.size / 1e9 >= 1 ? (s!.size / 1e9).toFixed(1) + ' GB' : Math.round(s!.size / 1e6) + ' MB')}` : '';
     return this.withBusy(`Opening ${s?.name ?? 'checklist'}`, s ? [s.total ? `${s.total.toLocaleString()} items` : '', big].filter(Boolean).join(' · ') || undefined : undefined,
       () => this.openNow(id, edit));
+  }
+
+  /** Opens a checklist at one line (a search result from the main menu). */
+  async openAt(id: string, item: string) {
+    await this.open(id);
+    if (this.id === id && this.find(item)) { this.jumpTo(item); }
   }
 
   private async openNow(id: string, edit: boolean) {
@@ -660,6 +683,21 @@ class AppState {
     return s;
   }
 
+  /** Adds the parts list at the very top (one per checklist), with a first empty part. */
+  addParts() {
+    if (!this.doc) return;
+    const had = this.doc.sections.find((x) => x.kind === 'parts');
+    if (had) { had.shut = false; return had.items[0] ?? null; }
+    this.umark();
+    const s = mkParts();
+    const it = mkItem('');
+    s.items.push(it);
+    this.doc.sections.unshift(s);
+    this.sel = it.id;
+    this.touch();
+    return it;
+  }
+
   addItem(sec: Section, after?: number) {
     this.umark();
     const it = mkItem('');
@@ -855,6 +893,65 @@ class AppState {
     this.syncUndo();
   }
 
+  // ---------- problems (records, like check-offs: logged, never undone) ----------
+  problemsOpen = $state(false);
+  partsOpen = $state(false);
+  /** A spreadsheet being imported (SheetDialog). */
+  sheetFrom = $state<string | null>(null);
+
+  async reportProblem(id: string) {
+    const w = this.find(id);
+    if (!w) return;
+    const text = (await this.prompt('Report a problem', '', 'Report',
+      `On “${w.item.text || 'Untitled'}”. It stays on the line, with a flag, until someone marks it fixed.`))?.trim();
+    if (!text) return;
+    const who = await this.name();
+    if (!who) return;
+    const live = this.find(id);
+    if (!live) return;
+    live.item.issues.push({ id: uid(), text, by: who, at: Date.now() });
+    this.uclear();
+    this.log('problem reported', live.item.text, text);
+    this.touch();
+  }
+
+  async fixProblem(id: string, pid: string) {
+    const w = this.find(id);
+    const p = w?.item.issues.find((x) => x.id === pid);
+    if (!w || !p || p.fix) return;
+    const note = await this.prompt('Mark the problem fixed', '', 'Mark fixed', `“${p.text}”. What was done? (You can leave this empty.)`);
+    if (note === null) return;
+    const who = await this.name();
+    if (!who) return;
+    p.fix = { by: who, at: Date.now(), note: note.trim() };
+    this.uclear();
+    this.log('problem fixed', w.item.text, `${p.text}${note.trim() ? ` → ${note.trim()}` : ''}`);
+    this.touch();
+  }
+
+  /** Taking back a problem reported by mistake (Edit mode). */
+  async removeProblem(id: string, pid: string) {
+    const w = this.find(id);
+    const p = w?.item.issues.find((x) => x.id === pid);
+    if (!w || !p) return;
+    if (!(await this.confirm('Remove this problem?', `“${p.text}”. The removal is recorded in the activity log.`, 'Remove', true))) return;
+    w.item.issues = w.item.issues.filter((x) => x.id !== pid);
+    this.uclear();
+    this.log('problem removed', w.item.text, p.text);
+    this.touch();
+  }
+
+  /** Every problem in checklist order, with where it is. */
+  problems(): { p: Issue; sec: Section; main: Item; step: Item | null; where: string }[] {
+    const out: { p: Issue; sec: Section; main: Item; step: Item | null; where: string }[] = [];
+    this.doc?.sections.forEach((sec, si) => sec.items.forEach((main, ii) => {
+      const d = this.doc!;
+      main.issues.forEach((p) => out.push({ p, sec, main, step: null, where: lineNo(d, si, ii) }));
+      main.steps.forEach((st, k) => st.issues.forEach((p) => out.push({ p, sec, main, step: st, where: lineNo(d, si, ii, k) })));
+    }));
+    return out;
+  }
+
   // ---------- work photos ----------
   async addWorkPhotos(id: string, given?: string[]) {
     const w = this.find(id);
@@ -879,6 +976,39 @@ class AppState {
       this.log('work photo added', live.item.text, `${added.length} photo${added.length > 1 ? 's' : ''}${main.sign ? ', after sign-off' : ''}`);
       this.touch();
       this.say(added.length > 1 ? `${added.length} photos added.` : 'Photo added.');
+    } catch (e) { this.fail(e); }
+  }
+
+  /** The webcam window (CameraDialog): photos for a line, as work photos or as its pictures. */
+  camera = $state<{ id: string; kind: 'wp' | 'pic' } | null>(null);
+
+  /** Photos taken with the webcam, as JPEG files in memory. */
+  async addCameraShots(id: string, kind: 'wp' | 'pic', shots: Blob[]) {
+    if (!shots.length) return;
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '-');
+    const name = (k: number) => `Camera ${stamp}${shots.length > 1 ? ` (${k + 1})` : ''}.jpg`;
+    try {
+      if (kind === 'wp') {
+        const who = await this.name();
+        if (!who) return;
+        const added = [];
+        for (let k = 0; k < shots.length; k++) added.push(await api.addPhotoData(name(k), new Uint8Array(await shots[k].arrayBuffer())));
+        const live = this.find(id);
+        if (!live) return;
+        const at = Date.now();
+        live.item.wp.push(...added.map((p) => ({ ...p, by: who, at })));
+        this.uclear();
+        this.log('work photo added', live.item.text, `${added.length} from the camera${(live.parent ?? live.item).sign ? ', after sign-off' : ''}`);
+      } else {
+        const added = [];
+        for (let k = 0; k < shots.length; k++) added.push(await api.addMediaData(name(k), 'image/jpeg', new Uint8Array(await shots[k].arrayBuffer())));
+        const live = this.find(id);
+        if (!live) return;
+        this.umark();
+        live.item.media.push(...added.map((m) => ({ id: m.id, name: m.name, mime: m.mime, cap: '' })));
+      }
+      this.touch();
+      this.say(shots.length > 1 ? `${shots.length} photos added.` : 'Photo added.');
     } catch (e) { this.fail(e); }
   }
 
@@ -968,9 +1098,9 @@ class AppState {
   async dropFiles(paths: string[]) {
     const ext = (p: string) => p.split('.').pop()?.toLowerCase() ?? '';
     if (this.screen === 'home' || !this.doc) {
-      const ok = paths.filter((p) => ['btb', 'txt', 'md', 'json'].includes(ext(p)));
+      const ok = paths.filter((p) => ['btb', 'txt', 'md', 'json'].includes(ext(p)) || SHEET_EXT.test(p));
       if (ok.length) await this.importFiles(ok);
-      else this.say('Drop .btb checklist files (or outline text files) here to import them.');
+      else this.say('Drop .btb checklist files, outline text files or spreadsheets here to import them.');
       return;
     }
     const pics = paths.filter((p) => PIC_EXT.includes(ext(p)));
@@ -1040,12 +1170,12 @@ class AppState {
   }
 
   // ---------- import ----------
-  async importDoc(d: Doc, mode: 'new' | 'append') {
+  async importDoc(d: Doc, mode: 'new' | 'append', from = 'from text') {
     if (mode === 'append' && this.doc) {
       this.umark();
       this.doc.sections.push(...d.sections);
       this.linkPdfNames();
-      this.log('imported', '', `${d.sections.length} sections from text`);
+      this.log('imported', '', `${d.sections.length} sections ${from}`);
       this.touch();
       this.say(`Added ${d.sections.length} sections.`);
     } else {
@@ -1054,5 +1184,7 @@ class AppState {
     this.importOpen = false;
   }
 }
+
+const SHEET_EXT = /\.(xlsx|xlsm|xlsb|xls|ods|csv|tsv)$/i;
 
 export const app = new AppState();

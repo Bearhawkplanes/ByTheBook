@@ -1,13 +1,15 @@
 <script lang="ts">
   // One main item with its steps.
   import { app } from './app.svelte';
-  import { type Item, type Section, fmtTime } from './model';
+  import { type Item, type Section, fmtTime, fmtEst, openIssues } from './model';
   import Check from './Check.svelte';
   import Icon from './Icon.svelte';
 
   let { sec, item, n }: { sec: Section; item: Item; n: string } = $props();
 
   const stepsDone = $derived(item.steps.filter((s) => s.done).length);
+  // In the parts list, quantity and size are typed right on the row while editing.
+  const parts = $derived(sec.kind === 'parts');
   const complete = $derived(app.isComplete(sec, item));
 
   function enter(e: KeyboardEvent, it: Item, parent: Item | null, index: number) {
@@ -29,12 +31,23 @@
   }
 </script>
 
+{#snippet qs(it: Item)}
+  <span class="qs">
+    <input class="q" bind:value={it.qty} placeholder="Qty" aria-label="Quantity" onfocus={() => app.select(it.id)} onclick={(e) => e.stopPropagation()} />
+    <input class="z" bind:value={it.size} placeholder="Size / part no." aria-label="Size or part number" onfocus={() => app.select(it.id)} onclick={(e) => e.stopPropagation()} />
+  </span>
+{/snippet}
+
 {#snippet meta(it: Item)}
   <span class="meta">
-    {#if it.qty}<span title="Quantity">×{it.qty}</span>{/if}
-    {#if it.size}<span title="Size">{it.size}</span>{/if}
+    {#if !(parts && app.editing)}
+      {#if it.qty}<span class:qty={parts} title="Quantity">×{it.qty}</span>{/if}
+      {#if it.size}<span title="Size">{it.size}</span>{/if}
+    {/if}
     {#if it.spec}<span class="spec" title="Values / limits">{it.spec}</span>{/if}
     {#if it.page}<span class="pg" title="PDF pages">p.{it.page}</span>{/if}
+    {#if it.est}<span class="est" title="Estimated time"><Icon name="clock" size={13} />{fmtEst(it.est)}</span>{/if}
+    {#if openIssues(it)}<span class="flag" title="{openIssues(it)} open problem{openIssues(it) > 1 ? 's' : ''}: see the Details tab"><Icon name="flag" size={14} />{openIssues(it)}</span>{/if}
     {#if it.media.length}<span class="pics" title="{it.media.length} pictures"><Icon name="image" size={15} />{it.media.length}</span>{/if}
     {#if it.wp.length}<span class="pics wpc" title="{it.wp.length} work photos"><Icon name="camera" size={15} />{it.wp.length}</span>{/if}
   </span>
@@ -55,8 +68,9 @@
     {/if}
     <span class="num">{n}</span>
     {#if app.editing}
-      <input class="txt" data-input={item.id} bind:value={item.text} placeholder="Main item"
+      <input class="txt" data-input={item.id} bind:value={item.text} placeholder={parts ? 'Part' : 'Main item'}
         onkeydown={(e) => { enter(e, item, null, 0); key(e, item); }} onfocus={() => app.select(item.id)} />
+      {#if parts}{@render qs(item)}{/if}
     {:else}
       <span class="txt">{item.text || 'Untitled'}</span>
     {/if}
@@ -89,6 +103,7 @@
         {#if app.editing}
           <input class="txt" data-input={st.id} bind:value={st.text} placeholder="Step"
             onkeydown={(e) => { enter(e, st, item, j); key(e, st); }} onfocus={() => app.select(st.id)} />
+          {#if parts}{@render qs(st)}{/if}
         {:else}
           <span class="txt">{st.text || 'Untitled'}</span>
         {/if}
@@ -140,6 +155,21 @@
   .meta > span { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 8px; border: 1px solid var(--rule-2); border-radius: 11px; white-space: nowrap; }
   .meta .spec { color: var(--ink-2); font-weight: 600; }
   .meta .pg { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); font-weight: 600; }
+  .qs { display: flex; gap: 6px; flex: none; }
+  /* A narrow list: quantity and size go on a second line under the part's name. */
+  .item { container-type: inline-size; }
+  @container (max-width: 560px) {
+    .row:has(.qs) { flex-wrap: wrap; row-gap: 4px; }
+    .row:has(.qs) input.txt { flex: 1 1 auto; }
+    .row:has(.qs) .qs { order: 10; flex: 1 1 100%; padding-left: 66px; }
+    .step:has(.qs) .qs { padding-left: 46px; }
+  }
+  .qs input { height: 30px; border: 1px solid var(--rule-2); border-radius: 6px; background: var(--sheet); color: var(--ink); padding: 0 8px; font: inherit; font-size: 13.5px; }
+  .qs input:focus { outline: none; border-color: var(--accent); }
+  .qs .q { width: 60px; text-align: center; font-weight: 600; }
+  .qs .z { width: 150px; }
+  .meta .qty { color: var(--ink); font-weight: 700; border-color: var(--ink-3); }
+  .meta .flag { color: #fff; background: var(--stop); border-color: var(--stop); font-weight: 700; }
   .by { flex: none; color: var(--go); font-size: 12.5px; }
   .sign { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px dashed var(--ink-3); border-radius: var(--radius); background: none; font-size: 13px; color: var(--ink-2); }
   .sign:hover:not(:disabled) { border-style: solid; border-color: var(--ink); color: var(--ink); }

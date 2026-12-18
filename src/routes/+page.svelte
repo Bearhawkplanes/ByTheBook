@@ -22,6 +22,10 @@
   import KeysDialog from '$lib/KeysDialog.svelte';
   import PeopleDialog from '$lib/PeopleDialog.svelte';
   import Busy from '$lib/Busy.svelte';
+  import ProblemsDialog from '$lib/ProblemsDialog.svelte';
+  import CameraDialog from '$lib/CameraDialog.svelte';
+  import SheetDialog from '$lib/SheetDialog.svelte';
+  import PartsDialog from '$lib/PartsDialog.svelte';
   import { theme } from '$lib/theme.svelte';
   theme.apply();
 
@@ -33,6 +37,7 @@
     const un = getCurrentWindow().onCloseRequested(async () => { await app.leave(false); });
     const save = setInterval(() => app.flush(), 60_000);
     if (app.zoom !== 1) app.setZoom(app.zoom);
+    if (app.shop) app.setShop(true);
     // Files dragged onto the window from Explorer.
     const drop = getCurrentWebview().onDragDropEvent((ev) => {
       const p = ev.payload;
@@ -72,6 +77,10 @@
 {#if app.exportOpen && app.doc}<ExportDialog />{/if}
 {#if app.keysOpen}<KeysDialog />{/if}
 {#if app.peopleOpen}<PeopleDialog />{/if}
+{#if app.problemsOpen && app.doc}<ProblemsDialog />{/if}
+{#if app.partsOpen && app.doc}<PartsDialog />{/if}
+{#if app.camera && app.doc}<CameraDialog />{/if}
+{#key app.sheetFrom}{#if app.sheetFrom}<SheetDialog />{/if}{/key}
 <Busy />
 {#if app.ask}<AskDialog ask={app.ask} />{/if}
 {#if app.toast}

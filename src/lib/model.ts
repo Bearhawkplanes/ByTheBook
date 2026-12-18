@@ -21,6 +21,9 @@ function fixMarks(a: any): Mark[] | undefined {
   }
   return out.length ? out : undefined;
 }
+/** A problem found on a line (reported in any mode, like a check-off: kept as a record, not undone). */
+export type Issue = { id: string; text: string; by: string; at: number; fix?: { by: string; at: number; note: string } };
+
 /** Proof photo of work done: `id` the photo, `tid` its small preview. */
 export type WorkPhoto = { id: string; tid: string; name: string; by: string; at: number };
 
@@ -44,9 +47,12 @@ export type Item = {
   steps: Item[]; // only main items have steps
   open: boolean; // main item unfolded
   sign: { by: string; at: number } | null; // sign-off of a main item
+  est: number; // estimated time in minutes, 0 = none
+  issues: Issue[]; // problems found on this line
 };
 
-export type Section = { id: string; title: string; sign: boolean; items: Item[] };
+/** `kind: 'parts'`: the parts list, always the first section, numbered P1, P2… `shut`: it is minimized. */
+export type Section = { id: string; title: string; sign: boolean; kind?: 'parts'; shut?: boolean; items: Item[] };
 /** `marks`: the person's own bookmarks in this PDF. */
 /** A highlighter box on a page, as fractions of the page's width and height. */
 export type Hl = { p: number; x: number; y: number; w: number; h: number; c?: string };
@@ -59,10 +65,23 @@ export const uid = () => crypto.randomUUID().replace(/-/g, '').slice(0, 12);
 export function mkItem(text = '', o: Partial<Item> = {}): Item {
   return {
     id: uid(), text, qty: '', size: '', spec: '', desc: '', page: '', pdf: '', pdfn: '',
-    src: 'manual', srcn: '', media: [], wp: [], done: false, by: '', at: 0, steps: [], open: true, sign: null, ...o,
+    src: 'manual', srcn: '', media: [], wp: [], done: false, by: '', at: 0, steps: [], open: true, sign: null, est: 0, issues: [], ...o,
   };
 }
 export const mkSection = (title = '', sign = false): Section => ({ id: uid(), title, sign, items: [] });
+export const mkParts = (): Section => ({ id: uid(), title: 'Parts list', sign: false, kind: 'parts', shut: false, items: [] });
+export const isParts = (s: Section | undefined) => s?.kind === 'parts';
+
+/** The number shown for a section: "P" for the parts list, the others count from 1 after it. */
+export function secNo(d: Doc, si: number): string {
+  if (isParts(d.sections[si])) return 'P';
+  return String(isParts(d.sections[0]) ? si : si + 1);
+}
+/** The number of a main item (and step): 2.3 and 2.3.1, or P3 and P3.1 in the parts list. */
+export function lineNo(d: Doc, si: number, ii: number, k?: number): string {
+  const n = isParts(d.sections[si]) ? `P${ii + 1}` : `${secNo(d, si)}.${ii + 1}`;
+  return k == null ? n : `${n}.${k + 1}`;
+}
 export const mkDoc = (name: string): Doc => ({ v: 1, name, manual: '', mech: false, pdfs: [], videos: [], sections: [] });
 
 /** Fill in fields missing from older or hand-written JSON. */
@@ -87,6 +106,11 @@ export function fixDoc(d: any): Doc {
     }) : [];
     i.wp = Array.isArray(x?.wp) ? x.wp.filter((w: any) => w?.id).map((w: any) => ({ id: w.id, tid: w.tid || w.id, name: w.name ?? '', by: w.by ?? '', at: Number(w.at) || 0 })) : [];
     i.steps = main && Array.isArray(x?.steps) ? x.steps.map((s: any) => it(s, false)) : [];
+    i.est = Math.max(0, Math.round(Number(x?.est) || 0));
+    i.issues = Array.isArray(x?.issues) ? x.issues.filter((p: any) => p?.text).map((p: any) => ({
+      id: String(p.id || uid()), text: String(p.text), by: String(p.by ?? ''), at: Number(p.at) || 0,
+      ...(p.fix?.by ? { fix: { by: String(p.fix.by), at: Number(p.fix.at) || 0, note: String(p.fix.note ?? '') } } : {}),
+    })) : [];
     return i;
   };
   return {
@@ -105,22 +129,77 @@ export function fixDoc(d: any): Doc {
       id: String(v.id), name: String(v.name ?? 'Video'), size: Number(v.size) || 0,
       ...(v.mime ? { mime: String(v.mime) } : {}), ...(v.path ? { path: String(v.path) } : {}),
     })) : [],
-    sections: (Array.isArray(d?.sections) ? d.sections : []).map((s: any) => ({
+    sections: partsFirst((Array.isArray(d?.sections) ? d.sections : []).map((s: any) => ({
       id: s?.id ? String(s.id) : uid(),
       title: String(s?.title ?? ''),
       sign: !!s?.sign,
+      ...(s?.kind === 'parts' ? { kind: 'parts' as const, shut: !!s.shut } : {}),
       items: (Array.isArray(s?.items) ? s.items : Array.isArray(s?.cards) ? s.cards : []).map((x: any) => it(x, true)),
-    })),
+    }))),
   };
+}
+
+/** One parts list at most, and it goes first. */
+function partsFirst(secs: Section[]): Section[] {
+  const i = secs.findIndex(isParts);
+  if (i < 0) return secs;
+  for (const s of secs.slice(i + 1)) if (isParts(s)) { delete s.kind; delete s.shut; }
+  return [secs[i], ...secs.filter((_, k) => k !== i)];
 }
 
 /** A main item counts as complete when it is checked and, in a sign-off section, signed. */
 export const complete = (sec: Section, it: Item) => it.done && (!sec.sign || !!it.sign);
 
 export function progress(d: Doc) {
-  let done = 0, total = 0;
-  for (const s of d.sections) for (const it of s.items) { total++; if (complete(s, it)) done++; }
-  return { name: d.name, done, total };
+  let done = 0, total = 0, problems = 0, left = 0;
+  const line = (i: Item) => { problems += openIssues(i); if (!i.done) left += i.est; };
+  for (const s of d.sections) for (const it of s.items) {
+    total++; if (complete(s, it)) done++;
+    line(it); it.steps.forEach(line);
+  }
+  return { name: d.name, done, total, problems, left };
+}
+
+export const openIssues = (i: Item) => { let n = 0; for (const p of i.issues) if (!p.fix) n++; return n; };
+
+/** Estimated minutes of a main item and its steps: all of it, and what is not done yet. */
+export function estOf(it: Item) {
+  let all = it.est, left = it.done ? 0 : it.est;
+  for (const st of it.steps) { all += st.est; if (!st.done && !it.done) left += st.est; }
+  return { all, left };
+}
+export function estOfSection(s: Section) {
+  let all = 0, left = 0;
+  for (const it of s.items) { const e = estOf(it); all += e.all; left += e.left; }
+  return { all, left };
+}
+
+/** 95 → "1h 35m", 45 → "45m", 120 → "2h". */
+export function fmtEst(min: number): string {
+  if (!min) return '';
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+}
+
+/** "1h 30m", "1:30", "1.5h", "90", "90 min", "2 hours" → minutes. Plain numbers are minutes. null if unreadable; 0 for empty. */
+export function parseEst(s: string): number | null {
+  const t = s.trim().toLowerCase().replace(/,/g, '.');
+  if (!t) return 0;
+  let m = t.match(/^(\d+):(\d{1,2})$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  m = t.match(/^(\d+(?:\.\d+)?)$/);
+  if (m) return Math.round(Number(m[1]));
+  let total = 0, any = false;
+  const re = /(\d+(?:\.\d+)?)\s*(d|days?|h|hrs?|hours?|m|mins?|minutes?)\b/g;
+  let rest = t;
+  for (const x of t.matchAll(re)) {
+    any = true;
+    const n = Number(x[1]), u = x[2][0];
+    total += u === 'd' ? n * 8 * 60 : u === 'h' ? n * 60 : n;
+    rest = rest.replace(x[0], '');
+  }
+  if (!any || rest.trim()) return null;
+  return Math.round(total);
 }
 
 export function sectionProgress(s: Section) {
@@ -140,7 +219,7 @@ export function usedMedia(d: Doc): string[] {
 
 /** Fresh copy for a new job: same content, nothing checked or signed. */
 export function clearProgress(d: Doc) {
-  const walk = (i: Item) => { i.done = false; i.by = ''; i.at = 0; i.sign = null; i.wp = []; i.steps.forEach(walk); };
+  const walk = (i: Item) => { i.done = false; i.by = ''; i.at = 0; i.sign = null; i.wp = []; i.issues = []; i.steps.forEach(walk); };
   d.sections.forEach((s) => s.items.forEach(walk));
 }
 

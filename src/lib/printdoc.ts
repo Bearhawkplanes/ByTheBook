@@ -1,9 +1,14 @@
 // The checklist laid out for paper, as one HTML page. Used for printing and for saving a PDF.
-import { progress, complete, fmtTime, fmtDate, type Doc, type Item, type Section } from './model';
+import { progress, complete, fmtTime, fmtDate, fmtEst, estOfSection, secNo, lineNo, isParts, type Doc, type Item, type Section } from './model';
+import { partRows } from './parts';
 
 export type PrintOpts = {
   progress: boolean; details: boolean; notes: boolean; pictures: boolean; photos: boolean;
   paper?: 'letter' | 'A4';
+  /** Print only the parts list (with `left`: lines not done; `combine`: the same parts on one row). */
+  only?: 'parts';
+  left?: boolean;
+  combine?: boolean;
 };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -25,6 +30,7 @@ export function printParts(doc: Doc, o: PrintOpts, src: (id: string) => string, 
     if (i.size) bits.push(['Size', i.size]);
     if (i.spec) bits.push(['Spec', i.spec]);
     if (i.page) bits.push(['Manual', `p.${i.page}${many && pdfOf(i, p) ? `, ${pdfOf(i, p)}` : ''}`]);
+    if (i.est) bits.push(['Est.', fmtEst(i.est)]);
     return bits.length ? `<div class="meta">${bits.map(([k, v]) => `<span><i>${k}</i>${esc(v)}</span>`).join('')}</div>` : '';
   };
 
@@ -37,6 +43,10 @@ export function printParts(doc: Doc, o: PrintOpts, src: (id: string) => string, 
     return out.length ? `<div class="pics">${out.join('')}</div>` : '';
   };
 
+  // Problems are records like check-offs: printed with them, left off a blank copy.
+  const probs = (i: Item) => !o.progress || !i.issues.length ? '' : `<div class="probs">${i.issues.map((x) =>
+    `<div class="prob${x.fix ? ' fixed' : ''}"><i>${x.fix ? 'Fixed' : 'Problem'}</i>${esc(x.text)} <small>${esc(x.by)}, ${esc(fmtTime(x.at))}${x.fix ? ` · fixed by ${esc(x.fix.by)}, ${esc(fmtTime(x.fix.at))}${x.fix.note ? `: ${esc(x.fix.note)}` : ''}` : ''}</small></div>`).join('')}</div>`;
+
   const who = (i: Item) =>
     o.progress && i.done
       ? `<div class="who"><b>${esc(i.by)}</b><small>${esc(fmtTime(i.at))}</small></div>`
@@ -45,7 +55,7 @@ export function printParts(doc: Doc, o: PrintOpts, src: (id: string) => string, 
   const row = (i: Item, n: string, p: Item | null) => `
     <div class="r ${p ? 'st' : 'main'}${o.progress && i.done ? ' done' : ''}">
       <span class="box"></span><span class="no">${n}</span>
-      <div class="t"><div class="txt">${esc(i.text || '(untitled)')}</div>${meta(i, p)}${o.notes && i.desc ? `<div class="desc">${esc(i.desc)}</div>` : ''}${pics(i)}</div>
+      <div class="t"><div class="txt">${esc(i.text || '(untitled)')}</div>${meta(i, p)}${o.notes && i.desc ? `<div class="desc">${esc(i.desc)}</div>` : ''}${probs(i)}${pics(i)}</div>
       ${who(i)}
     </div>`;
 
@@ -62,12 +72,15 @@ export function printParts(doc: Doc, o: PrintOpts, src: (id: string) => string, 
     ? ['Project', 'Serial no.', 'Technician', 'Inspector', 'Started', 'Completed']
     : ['Name', 'Started', 'Completed'];
 
+  const anyEst = doc.sections.some((s) => estOfSection(s).all > 0);
+  const estAll = doc.sections.reduce((a, s) => a + estOfSection(s).all, 0);
   const summary = `
     <table class="sum">
-      <thead><tr><th></th><th>Section</th><th>Items</th><th>${o.progress ? 'Done' : 'Done'}</th><th>${doc.mech ? 'Inspector' : 'Sign-off'}</th></tr></thead>
+      <thead><tr><th></th><th>Section</th><th>Items</th><th>Done</th>${anyEst ? '<th>Est. time</th>' : ''}<th>${doc.mech ? 'Inspector' : 'Sign-off'}</th></tr></thead>
       <tbody>${doc.sections.map((s, k) => `
-        <tr><td class="n">${k + 1}</td><td>${esc(s.title || 'Untitled section')}</td><td class="n">${s.items.length}</td>
+        <tr><td class="n">${secNo(doc, k)}</td><td>${esc(s.title || 'Untitled section')}</td><td class="n">${s.items.length}</td>
         <td class="n">${o.progress ? `${doneIn(s)}${doneIn(s) === s.items.length && s.items.length ? ' ✓' : ''}` : '<span class="ln tiny"></span>'}</td>
+        ${anyEst ? `<td class="n">${fmtEst(estOfSection(s).all)}</td>` : ''}
         <td>${s.sign ? 'Required' : '<span class="dim">Not needed</span>'}</td></tr>`).join('')}
       </tbody>
     </table>`;
@@ -78,6 +91,8 @@ export function printParts(doc: Doc, o: PrintOpts, src: (id: string) => string, 
         <div>
           <div class="kicker">${doc.mech ? 'Work checklist' : 'Checklist'}${doc.manual ? ` · ${esc(doc.manual)}` : ''}</div>
           <h1>${esc(doc.name)}</h1>
+          ${estAll ? `<div class="est">Estimated time ${fmtEst(estAll)}${o.progress && prog.left ? ` · ${fmtEst(prog.left)} left` : ''}${o.progress && prog.problems ? ` · <b>${prog.problems} open problem${prog.problems > 1 ? 's' : ''}</b>` : ''}</div>`
+            : o.progress && prog.problems ? `<div class="est"><b>${prog.problems} open problem${prog.problems > 1 ? 's' : ''}</b></div>` : ''}
         </div>
         ${o.progress ? `<div class="prog"><b>${prog.done}<span>/${prog.total}</span></b><small>items complete</small>
           <div class="bar"><i style="width:${prog.total ? Math.round((prog.done / prog.total) * 100) : 0}%"></i></div></div>` : ''}
@@ -87,13 +102,13 @@ export function printParts(doc: Doc, o: PrintOpts, src: (id: string) => string, 
     </header>
     ${doc.sections.map((s, k) => `
       <section>
-        <div class="sh"><span class="sn">${k + 1}</span><h2>${esc(s.title || 'Untitled section')}</h2>
+        <div class="sh"><span class="sn">${secNo(doc, k)}</span><h2>${esc(s.title || 'Untitled section')}</h2>
           ${s.sign ? `<span class="tag">${signWord} required</span>` : ''}
           ${o.progress ? `<span class="cnt">${doneIn(s)} of ${s.items.length} done</span>` : ''}</div>
-        <div class="cols"><span></span><span></span><span>Step</span><span>${o.progress ? 'Done by' : 'Done by'}</span></div>
+        <div class="cols"><span></span><span></span><span>${isParts(s) ? 'Part' : 'Step'}</span><span>Done by</span></div>
         ${s.items.map((it, ii) => `
           <div class="item">
-            ${row(it, `${k + 1}.${ii + 1}`, null)}
+            ${row(it, lineNo(doc, k, ii), null)}
             ${it.steps.map((st, j) => row(st, `${String.fromCharCode(97 + (j % 26))}`, it)).join('')}
             ${sign(s, it)}
           </div>`).join('')}
@@ -116,6 +131,15 @@ export function printParts(doc: Doc, o: PrintOpts, src: (id: string) => string, 
   @bottom-right { content: "ByTheBook"; font: 7.5pt Bahnschrift, 'Segoe UI', sans-serif; color: #aaa; }
 }
 @page :first { @top-left { content: none; } }`;
+  if (o.only === 'parts') {
+    const rows = partRows(doc, o.left, o.combine);
+    const parts = `
+      <header class="top plain"><div><div class="kicker">Parts list${o.left ? ' · lines not done yet' : ''}</div><h1>${esc(doc.name)}</h1></div></header>
+      <table class="sum parts"><thead><tr><th></th><th>Part / line</th><th>Quantity</th><th>Size</th><th>Spec</th><th>Where</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td><span class="box sm"></span></td><td><b>${esc(r.text)}</b></td><td class="n">${esc(r.qty)}</td><td>${esc(r.size)}</td><td>${esc(r.spec)}</td><td class="w">${esc(r.where.join(', '))}</td></tr>`).join('')}
+      </tbody></table>`;
+    return { page, css: PRINT_CSS, body: `<div class="sheet">${parts}</div>` };
+  }
   return { page, css: PRINT_CSS, body: `<div class="sheet">${body}</div>` };
 }
 
@@ -151,6 +175,17 @@ h1 { font-size: 22pt; font-weight: 600; line-height: 1.1; margin: 0; letter-spac
 .bar { height: 4pt; background: #e4e4e4; }
 .bar i { display: block; height: 100%; background: #111; }
 
+.est { font-size: 9pt; color: #333; margin-top: 3pt; }
+.top.plain { margin-bottom: 10pt; }
+.parts td { vertical-align: top; }
+.parts td.n { width: auto; }
+.parts td.w { color: #555; font-size: 8pt; }
+.box.sm { display: inline-block; width: 9pt; height: 9pt; margin: 0; }
+.probs { margin-top: 3pt; display: flex; flex-direction: column; gap: 2pt; }
+.prob { font-size: 8.5pt; border-left: 2pt solid #111; padding: 1pt 0 1pt 5pt; }
+.prob.fixed { border-left-color: #999; color: #555; }
+.prob i { font-style: normal; font-weight: 600; font-size: 6.5pt; text-transform: uppercase; letter-spacing: 0.08em; margin-right: 5pt; }
+.prob small { color: #666; font-size: 7.5pt; }
 .fields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10pt 18pt; margin: 14pt 0 14pt; }
 .fld span { display: block; height: 16pt; border-bottom: 0.75pt solid #111; }
 .fld i { display: block; font-style: normal; font-size: 7pt; text-transform: uppercase; letter-spacing: 0.08em; color: #666; margin-top: 2pt; }

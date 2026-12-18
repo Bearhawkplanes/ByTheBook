@@ -57,7 +57,7 @@ describe('model', () => {
 
   it('counts progress, sign-off sections need a sign-off', () => {
     const d = sample();
-    expect(progress(d)).toEqual({ name: 'Job', done: 0, total: 3 });
+    expect(progress(d)).toEqual({ name: 'Job', done: 0, total: 3, problems: 0, left: 0 });
     d.sections[1].items[0].sign = { by: 'Inspector', at: 9 };
     expect(progress(d).done).toBe(1);
   });
@@ -207,7 +207,7 @@ describe('demo checklist', async () => {
   it('uses every demo file and points steps at real manual pages', () => {
     expect(new Set(usedMedia(d))).toEqual(new Set(files.map((f) => f.id)));
     expect(d.pdfs[0].id).toBe('m0');
-    for (const s of d.sections) for (const it of s.items) {
+    for (const s of d.sections.filter((x) => x.kind !== 'parts')) for (const it of s.items) {
       expect(Number(it.page)).toBeGreaterThanOrEqual(3);
       expect(Number(it.page)).toBeLessThanOrEqual(9);
       for (const m of it.media) expect(m.mime).toBe('image/png');

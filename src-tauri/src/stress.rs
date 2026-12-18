@@ -136,7 +136,7 @@ fn stress_build() {
     // ----- the huge checklist -----
     let (n_sec, n_main, n_step) = (60, 60, 8);
     let empty = json!({"v":1,"name":"Stress: huge","manual":"","mech":true,"pdfs":[],"videos":[],"sections":[]}).to_string();
-    let p0 = Progress { name: "Stress: huge".into(), done: 0, total: 0 };
+    let p0 = Progress { name: "Stress: huge".into(), done: 0, total: 0, problems: 0, left: 0 };
     let sum = timed("create", || s.create(&empty, &p0, None).unwrap());
     timed("open (empty)", || s.open(&sum.id).unwrap());
 
@@ -196,7 +196,7 @@ fn stress_build() {
         "pdfs":[{"id": pdf.id, "name": "Big manual"}],"videos":[],"sections": sections});
     let text = doc.to_string();
     println!("checklist text: {:.1} MB, {} main items, {} steps", text.len() as f64 / 1e6, n_sec * n_main, n_sec * n_main * n_step);
-    let p = Progress { name: "Stress: huge".into(), done: done_n, total: total_n };
+    let p = Progress { name: "Stress: huge".into(), done: done_n, total: total_n, problems: 0, left: 0 };
     for k in 0..3 {
         timed(&format!("save #{}", k + 1), || s.save(&text, &p).unwrap());
     }
@@ -231,7 +231,7 @@ fn stress_build() {
     let small = json!({"v":1,"name":"x","manual":"","mech":false,"pdfs":[],"videos":[],"sections":[]}).to_string();
     timed("create 300 small checklists", || {
         for k in 0..300 {
-            s.create(&small, &Progress { name: format!("Job {k:03}"), done: k % 7, total: 7 }, None).unwrap();
+            s.create(&small, &Progress { name: format!("Job {k:03}"), done: k % 7, total: 7, problems: 0, left: 0 }, None).unwrap();
         }
     });
     let n = timed("main menu list (301 files)", || s.list().unwrap().len());

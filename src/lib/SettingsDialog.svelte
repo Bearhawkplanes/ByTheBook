@@ -119,6 +119,10 @@
               </div>
             </div>
             <p class="muted small">Ctrl + and Ctrl − anywhere, Ctrl 0 to reset.</p>
+            <label class="line shop"><span class="lab">Shop-floor mode</span>
+              <input type="checkbox" checked={app.shop} onchange={(e) => app.setShop(e.currentTarget.checked)} />
+            </label>
+            <p class="muted small">Bigger check boxes, rows and buttons, for a touch screen or working with gloves on. Also in the checklist's Menu.</p>
           </div>
 
           <div class="colhead">

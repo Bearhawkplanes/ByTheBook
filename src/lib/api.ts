@@ -1,11 +1,12 @@
 // Everything the screens ask of the Rust side.
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 
-export type Summary = { id: string; name: string; done: number; total: number; updated: number; size: number };
+export type Summary = { id: string; name: string; done: number; total: number; updated: number; size: number; problems?: number; left?: number };
 export type MediaInfo = { id: string; name: string; mime: string; size: number };
-export type Progress = { name: string; done: number; total: number };
+export type Progress = { name: string; done: number; total: number; problems?: number; left?: number };
 export type LogEntry = { at: number; who: string; event: string; item: string; detail: string };
 export type Opened = { id: string; json: string; media: MediaInfo[] };
+export type Hit = { id: string; name: string; item: string; num: string; path: string; field: string; text: string };
 export type Folder = { id: string; name: string; parent: string | null };
 /** `f` the folders, `m` checklist id > folder id. */
 export type Folders = { f: Folder[]; m: Record<string, string> };
@@ -48,6 +49,10 @@ export const api = {
   checklistSize: (id: string) => invoke<number>('checklist_size', { id }),
   addVideo: (path: string) => invoke<MediaInfo>('add_video', { path }),
   /** Adds bytes made here (a cut clip) to the open checklist. */
+  readSheets: (path: string) => invoke<{ name: string; rows: string[][] }[]>('read_sheets', { path }),
+  searchAll: (q: string) => invoke<Hit[]>('search_all', { q }),
+  addPhotoData: (name: string, data: Uint8Array) =>
+    invoke<{ id: string; tid: string; name: string }>('add_photo_data', data, { headers: { 'x-name': encodeURIComponent(name) } }),
   addMediaData: (name: string, mime: string, data: Uint8Array) =>
     invoke<MediaInfo>('add_media_data', data, { headers: { 'x-name': encodeURIComponent(name), 'x-mime': mime } }),
   writeFile: (dest: string, data: Uint8Array) => invoke<void>('write_file', { dest, data: Array.from(data) }),

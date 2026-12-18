@@ -3,7 +3,7 @@
 // object several extra questions (its keys, each key's details, a toJSON method), so on a big checklist it takes
 // half a second. Here every field is read once, by name, and saving can be spread over several frames.
 // Keep in step with the types in model.ts (logic.test.ts checks the result equals JSON.stringify).
-import type { Doc, Item, Media, Section, WorkPhoto } from './model';
+import type { Doc, Issue, Item, Media, Section, WorkPhoto } from './model';
 
 const s = JSON.stringify;
 
@@ -16,6 +16,9 @@ function media(m: Media): string {
   if (m.t1 !== undefined) o += `,"t1":${s(m.t1)}`;
   return o + '}';
 }
+
+const issue = (p: Issue) => `{"id":${s(p.id)},"text":${s(p.text)},"by":${s(p.by)},"at":${s(p.at)}` +
+  (p.fix !== undefined ? `,"fix":{"by":${s(p.fix.by)},"at":${s(p.fix.at)},"note":${s(p.fix.note)}}` : '') + '}';
 
 const wp = (w: WorkPhoto) => `{"id":${s(w.id)},"tid":${s(w.tid)},"name":${s(w.name)},"by":${s(w.by)},"at":${s(w.at)}}`;
 
@@ -30,10 +33,12 @@ export function item(i: Item): string {
   return `{"id":${s(i.id)},"text":${s(i.text)},"qty":${s(i.qty)},"size":${s(i.size)},"spec":${s(i.spec)},"desc":${s(i.desc)},` +
     `"page":${s(i.page)},"pdf":${s(i.pdf)},"pdfn":${s(i.pdfn)},"src":${s(i.src)},"srcn":${s(i.srcn)},` +
     `"media":${list(i.media, media)},"wp":${list(i.wp, wp)},"done":${i.done ? 'true' : 'false'},"by":${s(i.by)},"at":${s(i.at)},` +
-    `"steps":${list(i.steps, item)},"open":${i.open ? 'true' : 'false'},"sign":${g ? `{"by":${s(g.by)},"at":${s(g.at)}}` : 'null'}}`;
+    `"steps":${list(i.steps, item)},"open":${i.open ? 'true' : 'false'},"sign":${g ? `{"by":${s(g.by)},"at":${s(g.at)}}` : 'null'},` +
+    `"est":${s(i.est)},"issues":${list(i.issues, issue)}}`;
 }
 
-const secHead = (x: Section) => `{"id":${s(x.id)},"title":${s(x.title)},"sign":${x.sign ? 'true' : 'false'},"items":[`;
+const secHead = (x: Section) => `{"id":${s(x.id)},"title":${s(x.title)},"sign":${x.sign ? 'true' : 'false'}` +
+  (x.kind !== undefined ? `,"kind":${s(x.kind)}` : '') + (x.shut !== undefined ? `,"shut":${x.shut ? 'true' : 'false'}` : '') + ',"items":[';
 const docHead = (d: Doc) =>
   `{"v":${s(d.v)},"name":${s(d.name)},"manual":${s(d.manual)},"mech":${d.mech ? 'true' : 'false'},"pdfs":${s(d.pdfs)},"videos":${s(d.videos ?? [])},"sections":[`;
 

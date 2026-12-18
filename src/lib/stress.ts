@@ -56,6 +56,8 @@ export async function stressRun() {
   if (!huge) { await note('no "Stress: huge" checklist'); return invoke('stress_quit'); }
 
   let raw = '';
+  await step('search inside every checklist', async () => { const h = await api.searchAll('torque'); return `${h.length} lines found`; });
+  await step('search inside every checklist, no match', async () => { const h = await api.searchAll('zzqx'); return `${h.length} lines found`; });
   await step('  read the file (Rust)', async () => { raw = (await api.open(huge.id)).json; return `${(raw.length / 1e6).toFixed(1)} MB`; });
   await step('  JSON.parse', async () => { JSON.parse(raw); });
   await step('  JSON.parse + fixDoc', async () => { fixDoc(JSON.parse(raw)); });
