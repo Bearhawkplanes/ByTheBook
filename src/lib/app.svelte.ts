@@ -2,18 +2,19 @@
 import { tick } from 'svelte';
 import { open as pick } from '@tauri-apps/plugin-dialog';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { VIDEO_EXT, isVideoPath } from './video';
 import { api, type Summary, type LogEntry, type Folders, type Folder } from './api';
-import {
-  type Doc, type Item, type Section, type WorkPhoto, mkItem, mkSection, mkDoc, fixDoc, progress, usedMedia, clearProgress, complete,
-} from './model';
+import { type Doc, type Item, type Section, type WorkPhoto, mkItem, mkSection, mkDoc, fixDoc, progress, usedMedia, clearProgress, complete, pageList, addPage, removePage, pdfOf } from './model';
 
-export type PrintOpts = { progress: boolean; details: boolean; pictures: boolean; photos: boolean; notes: boolean };
+import type { PrintOpts } from './printdoc';
+export type { PrintOpts };
 export type Tab = 'details' | 'images' | 'pdf' | 'photos';
 export type PhotoRef = { p: WorkPhoto; sec: Section; main: Item; step: Item | null };
 export type Ask = {
   title: string;
   text?: string;
   input?: string; // shows a text box with this value
+  options?: { v: string; t: string }[]; // with `input`: a list to pick from instead of a text box
   ok?: string;
   cancel?: string;
   alt?: string; // a third button; answers 'alt'
@@ -48,6 +49,13 @@ class AppState {
   multi = $state<string[]>([]); // lines picked together with Ctrl/Shift click (Edit mode)
   multiSet = $derived(new Set(this.multi));
   pdfBig = $state(false); // the manual fills the window
+  videoOpen = $state(false); // the video player screen
+  videoAdd = $state<string | null>(null); // a video file picked on a line's Pictures tab, to add in the player
+  lastClipStep = $state<string | null>(null); // the step the last clip went to (the step picker starts there)
+  side = $state<'list' | 'right'>('list'); // which half the arrow keys drive (Tab switches)
+  pdfAll = $state(false); // the PDF tab shows the whole PDF a page at a time (its ←/→ turn pages)
+  annHidden = $state(false); // the eye: hide drawings and text on pictures (they stay saved)
+  pickPage = $state<{ pdf: string; page: number } | null>(null); // "Add to step" from the PDF screen: the next line clicked gets it
   pdfQuery = $state(''); // search in the PDFs
   doc = $state<Doc | null>(null);
   id = $state<string | null>(null);
@@ -59,8 +67,11 @@ class AppState {
   ask = $state<Ask | null>(null);
   importOpen = $state(false);
   logOpen = $state(false);
+  logFor = $state<{ id: string; name: string } | null>(null); // the log of a checklist that is not open (main menu)
   settingsOpen = $state(false);
   galleryOpen = $state(false);
+  keysOpen = $state(false); // Menu > Shortcuts…
+  peopleOpen = $state(false); // who is working: pick from the people list
   viewer = $state<{ list: PhotoRef[]; i: number } | null>(null);
   search = $state('');
   hitAt = $state(0);
@@ -89,6 +100,10 @@ class AppState {
   prompt(title: string, input = '', ok = 'OK', text?: string): Promise<string | null> {
     return new Promise((resolve) => { this.ask = { title, input, ok, text, resolve }; });
   }
+  /** Pick one of `options`: its value, or null when cancelled. */
+  pick(title: string, options: { v: string; t: string }[], ok = 'OK', text?: string): Promise<string | null> {
+    return new Promise((resolve) => { this.ask = { title, input: options[0]?.v ?? '', options, ok, text, resolve }; });
+  }
   confirm(title: string, text?: string, ok = 'OK', danger = false): Promise<boolean> {
     return new Promise((resolve) => { this.ask = { title, text, ok, danger, resolve: (v) => resolve(v !== null) }; });
   }
@@ -107,11 +122,19 @@ class AppState {
     this.setWho(n);
     return n;
   }
-  async changeWho() {
-    const n = (await this.prompt('Who is working?', this.who, 'Save', 'Check-offs and sign-offs are recorded under this name.'))?.trim();
-    if (n) this.setWho(n);
+  changeWho() { this.peopleOpen = true; }
+  /** Everyone who works on this computer (names only, no PINs yet). */
+  people = $state<string[]>((() => { try { const p = JSON.parse(localStorage.getItem('btb.people') ?? '[]'); return Array.isArray(p) ? p.filter((x) => typeof x === 'string' && x) : []; } catch { return []; } })());
+  setWho(n: string) {
+    n = this.people.find((p) => p.toLowerCase() === n.toLowerCase()) ?? n; // the spelling already on the list
+    this.who = n;
+    localStorage.setItem('btb.who', n);
+    if (n && !this.people.some((p) => p.toLowerCase() === n.toLowerCase())) this.setPeople([...this.people, n]);
   }
-  setWho(n: string) { this.who = n; localStorage.setItem('btb.who', n); }
+  setPeople(list: string[]) {
+    this.people = list;
+    localStorage.setItem('btb.people', JSON.stringify(list));
+  }
 
   // ---------- main menu ----------
   async refresh() {
@@ -226,6 +249,34 @@ class AppState {
   }
 
   /** From inside a checklist: a full copy, or a blank one (nothing checked, no work photos, no log). */
+  /** Lays the checklist out for paper (PrintView) and waits for its pictures. */
+  async layOutForPaper(o: PrintOpts) {
+    this.printing = { ...o };
+    await tick();
+    const imgs = [...document.querySelectorAll<HTMLImageElement>('.print-root img')];
+    await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
+  }
+
+  async print(o: PrintOpts) {
+    await this.layOutForPaper(o);
+    window.print();
+    this.printing = null;
+  }
+
+  /** Writes the print layout straight to a PDF file, no printer dialog. */
+  async savePdf(o: PrintOpts) {
+    if (!this.doc) return;
+    const name = o.progress ? this.doc.name : `${this.doc.name} - blank`;
+    const dest = await saveAs(`${name}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]);
+    if (!dest) return;
+    try {
+      await this.layOutForPaper(o);
+      await api.savePdf(dest, o.paper === 'A4');
+      this.say(`PDF saved: ${dest.split(/[\\/]/).pop()}`);
+    } catch (e) { this.fail(e); }
+    finally { this.printing = null; }
+  }
+
   async exportOpenCopy(blank: boolean) {
     if (!this.doc) return;
     await this.flush();
@@ -326,6 +377,8 @@ class AppState {
       this.search = '';
       this.pdfQuery = '';
       this.pdfBig = false;
+      this.pickPage = null;
+      this.videoOpen = false;
       this.multi = [];
       this.uclear();
       this.tab = 'details';
@@ -342,6 +395,8 @@ class AppState {
       import('./pdf').then((m) => m.forget());
     }
     this.pdfBig = false;
+    this.pickPage = null;
+    this.videoOpen = false;
     this.doc = null;
     this.id = null;
     this.sel = null;
@@ -439,6 +494,15 @@ class AppState {
 
   /** A click on a row: Ctrl adds or removes it, Shift picks the run from the current row (Edit mode). */
   rowClick(id: string, e: MouseEvent) {
+    if (this.pickPage) {
+      const { pdf, page } = this.pickPage;
+      this.pickPage = null;
+      this.multi = [];
+      this.addPageTo(id, pdf, page);
+      this.sel = id;
+      this.tab = 'pdf';
+      return;
+    }
     if (this.editing && (e.ctrlKey || e.metaKey || e.shiftKey)) {
       e.preventDefault();
       const base = this.multi.length ? this.multi : this.sel ? [this.sel] : [];
@@ -478,6 +542,27 @@ class AppState {
     this.touch();
   }
 
+  /** Lines (main items and steps) with no PDF of their own and none from their main item. */
+  linesWithoutPdf(): string[] {
+    const out: string[] = [];
+    for (const s of this.doc?.sections ?? []) for (const it of s.items) {
+      if (!it.pdf) out.push(it.id);
+      for (const st of it.steps) if (!st.pdf && !it.pdf) out.push(st.id);
+    }
+    return out;
+  }
+  async pdfForUnlinked() {
+    const pdfs = this.doc?.pdfs ?? [];
+    const ids = this.linesWithoutPdf();
+    if (!pdfs.length) { this.say('Add a PDF first.'); return; }
+    if (!ids.length) { this.say('Every line already has a PDF.'); return; }
+    const v = await this.pick('Set PDF for lines without one', pdfs.map((p) => ({ v: p.id, t: p.name })), 'Set',
+      `${ids.length} ${ids.length === 1 ? 'line has' : 'lines have'} no PDF yet. Lines that have one keep it.`);
+    if (!v) return;
+    this.setMany(ids, (it) => { it.pdf = v; it.pdfn = ''; });
+    this.say(`PDF set on ${ids.length} ${ids.length === 1 ? 'line' : 'lines'}. Ctrl+Z takes it back.`);
+  }
+
   /** Sets a field on every picked line. */
   setMany(ids: string[], f: (it: Item) => void) {
     this.umark();
@@ -489,6 +574,29 @@ class AppState {
     this.sel = id;
     const w = this.find(id);
     if (w && this.tab === 'pdf') this.showPdfOf(w.item, w.parent);
+  }
+
+  /** Adds PDF page `n` to a line's pages. A line points into one PDF: pages from another PDF replace its old ones. */
+  addPageTo(id: string, pdf: string, n: number) {
+    const w = this.find(id);
+    if (!w || !this.doc || !pdf || !n) return;
+    const it = w.item;
+    const had = pageList(it.page).length ? pdfOf(this.doc, it, w.parent) : pdf;
+    const name = this.doc.pdfs.find((p) => p.id === pdf)?.name ?? 'the PDF';
+    this.umark();
+    it.page = had === pdf ? addPage(it.page, n) : String(n);
+    it.pdf = pdf;
+    it.pdfn = '';
+    this.touch();
+    this.say(had === pdf ? `Page ${n} added to “${it.text || 'this line'}”.` : `“${it.text || 'This line'}” now points to page ${n} of ${name} (its pages from the other PDF were replaced).`);
+  }
+
+  removePageFrom(id: string, n: number) {
+    const w = this.find(id);
+    if (!w) return;
+    this.umark();
+    w.item.page = removePage(w.item.page, n);
+    this.touch();
   }
 
   /** Point the PDF tab at an item's ref. page (steps fall back to their main item's). */
@@ -773,8 +881,17 @@ class AppState {
   async addPictures(id: string, given?: string[]): Promise<number> {
     let paths = given ?? [];
     if (!given) {
-      const f = await pick({ multiple: true, filters: [{ name: 'Pictures', extensions: PIC_EXT }] });
+      const f = await pick({ multiple: true, filters: [{ name: 'Pictures and videos', extensions: [...PIC_EXT, ...VIDEO_EXT] }, { name: 'Pictures', extensions: PIC_EXT }] });
       paths = Array.isArray(f) ? f : f ? [f] : [];
+    }
+    // A video goes to the video player: add it there, then cut the part for this line.
+    const vid = paths.find(isVideoPath);
+    if (vid) {
+      paths = paths.filter((p) => !isVideoPath(p));
+      this.lastClipStep = id;
+      this.videoAdd = vid;
+      this.videoOpen = true;
+      if (!paths.length) return 0;
     }
     if (!paths.length || !this.find(id)) return 0;
     try {
@@ -818,6 +935,15 @@ class AppState {
     }
     const pics = paths.filter((p) => PIC_EXT.includes(ext(p)));
     const pdfs = paths.filter((p) => ext(p) === 'pdf');
+    const vids = paths.filter(isVideoPath);
+    if (vids.length) {
+      // Videos go to the video player, which asks whether to copy or link it.
+      if (this.sel) this.lastClipStep = this.sel;
+      this.videoAdd = vids[0];
+      this.videoOpen = true;
+      if (vids.length > 1) this.say('Add the other videos one at a time with “Add video…”.');
+      if (!pics.length && !pdfs.length) return;
+    }
     if (!pics.length && !pdfs.length) { this.say('Drop pictures or PDFs here. Checklist files are imported from the main menu.'); return; }
     if (pdfs.length) {
       if (!this.editing) this.say('Switch to Edit to add a PDF manual.');
@@ -842,6 +968,7 @@ class AppState {
   /** What dropping files would do right now (shown while dragging over the window). */
   dropText(): string {
     if (this.screen === 'home' || !this.doc) return 'Drop checklist files to import them';
+    if (this.videoOpen) return 'Drop a video to add it';
     const w = this.sel ? this.find(this.sel) : null;
     if (!w) return this.editing ? 'Drop PDFs to add a manual · select a line to add pictures' : 'Select a line first to add work photos';
     const name = w.item.text || 'this line';

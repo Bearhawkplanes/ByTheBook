@@ -14,13 +14,19 @@
     (!who || r.who === who) && (!ev || r.event === ev) &&
     (!q.trim() || `${r.who} ${r.event} ${r.item} ${r.detail}`.toLowerCase().includes(q.trim().toLowerCase()))));
 
-  $effect(() => { app.flush().then(() => api.logList()).then((r) => (rows = r)).catch((e) => app.fail(e)); });
+  // The open checklist's log, or (from the main menu) one read straight from its file.
+  const other = app.logFor;
+  const title = other?.name ?? app.doc?.name ?? 'Checklist';
+  $effect(() => {
+    (other ? api.logList(other.id) : app.flush().then(() => api.logList())).then((r) => (rows = r)).catch((e) => app.fail(e));
+  });
+  const close = () => { app.logOpen = false; app.logFor = null; };
 
   const when = (ms: number) => new Date(ms).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
   /** The rows shown, as a CSV file that opens in Excel. */
   async function saveCsv() {
-    const dest = await save({ defaultPath: `${(app.doc?.name ?? 'Checklist').replace(/[<>:"/\\|?*]/g, '_')} - activity log.csv`, filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }] });
+    const dest = await save({ defaultPath: `${title.replace(/[<>:"/\\|?*]/g, '_')} - activity log.csv`, filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }] });
     if (!dest) return;
     const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
     const iso = (ms: number) => { const d = new Date(ms); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
@@ -28,15 +34,15 @@
     const text = '﻿' + lines.map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n';
     try { await api.writeFile(dest, new TextEncoder().encode(text)); app.say('Log saved.'); } catch (e) { app.fail(e); }
   }
-  function key(e: KeyboardEvent) { if (e.key === 'Escape' && !app.ask) app.logOpen = false; }
+  function key(e: KeyboardEvent) { if (e.key === 'Escape' && !app.ask) close(); }
 </script>
 
 <svelte:window onkeydown={key} />
 
-<div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && (app.logOpen = false)}>
+<div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
   <div class="dlg" role="dialog" aria-modal="true" aria-label="Activity log">
     <header>
-      <h2>Activity log</h2>
+      <h2>Activity log{#if other}<span class="of"> · {title}</span>{/if}</h2>
       <select class="input sel" bind:value={who} aria-label="Person">
         <option value="">Everyone</option>
         {#each people as p (p)}<option value={p}>{p}</option>{/each}
@@ -47,7 +53,7 @@
       </select>
       <input class="input" bind:value={q} placeholder="Search" aria-label="Search the log" />
       <button class="btn sm" onclick={saveCsv} disabled={!shown.length} title="Save the entries shown as a spreadsheet (CSV)"><Icon name="save" size={15} />Save as CSV</button>
-      <button class="btn ghost" aria-label="Close" onclick={() => (app.logOpen = false)}><Icon name="x" /></button>
+      <button class="btn ghost" aria-label="Close" onclick={close}><Icon name="x" /></button>
     </header>
     <div class="tbl">
       {#each shown as r, i (i)}
@@ -65,6 +71,7 @@
   .dlg { width: min(980px, 94vw); height: min(660px, 88vh); display: flex; flex-direction: column; overflow: hidden; }
   header { display: flex; gap: 8px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
   h2 { font-size: 20px; margin-right: auto; }
+  .of { color: var(--ink-3); font-weight: 400; }
   .sel { width: auto; max-width: 160px; padding: 5px 8px; }
   header input { width: 200px; }
   .tbl { flex: 1; overflow: auto; padding: 4px 18px 18px; }

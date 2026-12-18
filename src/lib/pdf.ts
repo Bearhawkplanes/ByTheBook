@@ -53,6 +53,26 @@ export async function outline(id: string): Promise<OutlineEntry[]> {
   return out;
 }
 
+/** The page numbers printed in the PDF itself ("ii", "2"), one per page, or null when it has none of its own. */
+export async function pageLabels(id: string): Promise<string[] | null> {
+  try {
+    const l = await (await load(id)).getPageLabels();
+    if (!l?.length || l.every((x, i) => !x || x === String(i + 1))) return null;
+    return l.map((x) => x ?? '');
+  } catch { return null; }
+}
+
+/** Pages whose own number matches what was typed: "2", "p.2", "p 2", "page ii". */
+export function pagesByLabel(labels: string[] | null, q: string): number[] {
+  if (!labels) return [];
+  const m = q.trim().toLowerCase().match(/^(?:p(?:age)?\.?\s*)?([0-9ivxlcdm]+|[a-z]?-?\d+)$/);
+  if (!m) return [];
+  const want = m[1];
+  const out: number[] = [];
+  labels.forEach((l, i) => { if (l.toLowerCase() === want) out.push(i + 1); });
+  return out;
+}
+
 function itemsText(items: any[]): string {
   let s = '';
   for (const it of items) if ('str' in it) s += it.str + (it.hasEOL ? '\n' : ' ');

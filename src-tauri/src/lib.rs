@@ -178,6 +178,59 @@ async fn backup_restore(app: AppHandle, path: String) -> Res<Summary> {
 
 /// Save a copy of the open checklist elsewhere. A fresh copy passes the cleared checklist as
 /// `json` and the media it still uses as `keep`.
+/// Writes the window, as laid out for paper, to a PDF file. The page has to be in its print layout first.
+#[tauri::command]
+async fn save_pdf(window: tauri::WebviewWindow, path: String, a4: bool) -> Res<()> {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Environment6, ICoreWebView2_7};
+        use webview2_com::PrintToPdfCompletedHandler;
+        use windows_core::{Interface, HSTRING};
+        let (tx, rx) = std::sync::mpsc::channel::<Res<()>>();
+        let fail = tx.clone();
+        window
+            .with_webview(move |wv| {
+                let started = (|| -> windows_core::Result<()> {
+                    unsafe {
+                        let core: ICoreWebView2_7 = wv.controller().CoreWebView2()?.cast()?;
+                        let env: ICoreWebView2Environment6 = wv.environment().cast()?;
+                        let set = env.CreatePrintSettings()?;
+                        let (w, h) = if a4 { (8.27, 11.69) } else { (8.5, 11.0) };
+                        set.SetPageWidth(w)?;
+                        set.SetPageHeight(h)?;
+                        // Same margins as the page's own @page rule (16 mm top and bottom, 14 mm sides).
+                        set.SetMarginTop(16.0 / 25.4)?;
+                        set.SetMarginBottom(16.0 / 25.4)?;
+                        set.SetMarginLeft(14.0 / 25.4)?;
+                        set.SetMarginRight(14.0 / 25.4)?;
+                        set.SetShouldPrintBackgrounds(true)?;
+                        set.SetShouldPrintHeaderAndFooter(false)?;
+                        let done = tx.clone();
+                        let handler = PrintToPdfCompletedHandler::create(Box::new(move |hr, ok| {
+                            let good = hr.is_ok() && ok;
+                            let _ = done.send(if good { Ok(()) } else { Err("The PDF could not be written. Is the file open in another program?".into()) });
+                            Ok(())
+                        }));
+                        core.PrintToPdf(&HSTRING::from(path.as_str()), &set, &handler)?;
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = started {
+                    let _ = fail.send(Err(format!("Could not make the PDF: {e}")));
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or_else(|_| Err("The PDF was not made.".into())))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, path, a4);
+        Err("Saving a PDF directly works on Windows only. Use Print instead.".into())
+    }
+}
+
 #[tauri::command]
 async fn export_copy(
     app: AppHandle,
@@ -301,6 +354,111 @@ async fn media_save(app: AppHandle, id: String, dest: String) -> Res<()> {
     std::fs::write(&dest, data).map_err(|e| e.to_string())
 }
 
+/// Size of a checklist's file (Settings > This checklist).
+#[tauri::command]
+fn checklist_size(s: State<Store>, id: String) -> Res<u64> {
+    let p = s.path_of(&id)?;
+    std::fs::metadata(p).map(|m| m.len()).map_err(|e| e.to_string())
+}
+
+/// Size of a file on disk (a video, before asking how to add it).
+#[tauri::command]
+fn file_size(path: String) -> Res<u64> {
+    std::fs::metadata(&path).map(|m| m.len()).map_err(|e| e.to_string())
+}
+
+const VIDEO_MOST: u64 = 300 << 20;
+
+/// Copies a whole video into the open checklist.
+#[tauri::command]
+async fn add_video(app: AppHandle, path: String) -> Res<MediaInfo> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        let len = std::fs::metadata(&p).map_err(|e| e.to_string())?.len();
+        if len > VIDEO_MOST {
+            return Err(format!("This video is {} MB. Videos over 300 MB can only be linked, not copied in.", len >> 20));
+        }
+        let data = std::fs::read(&p).map_err(|e| format!("{path}: {e}"))?;
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "video".into());
+        app.state::<Store>().add_media(&name, store::mime_of(&p), &data)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Adds bytes made by the page (a cut video clip) to the open checklist. The bytes are the request body;
+/// the name and type come in the x-name (URL-encoded) and x-mime headers.
+#[tauri::command]
+async fn add_media_data(app: AppHandle, request: tauri::ipc::Request<'_>) -> Res<MediaInfo> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("No data".into()) };
+    let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let name = pct_decode(&h("x-name"));
+    let mime = h("x-mime");
+    app.state::<Store>().add_media(if name.is_empty() { "clip" } else { &name }, if mime.is_empty() { "video/webm" } else { &mime }, data)
+}
+
+fn pct_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// "bytes=100-" or "bytes=100-200" → (100, None) / (100, Some(200)).
+fn range_of(req: &tauri::http::Request<Vec<u8>>) -> Option<(u64, Option<u64>)> {
+    let v = req.headers().get("range")?.to_str().ok()?;
+    let (a, b) = v.strip_prefix("bytes=")?.split_once('-')?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()))
+}
+
+/// A whole or partial (206) answer for media and video files.
+fn answer(mime: &str, total: u64, start: u64, data: Vec<u8>, partial: bool) -> Response<Vec<u8>> {
+    let b = Response::builder()
+        .header("Content-Type", mime)
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Accept-Ranges", "bytes");
+    if partial {
+        let end = start + (data.len() as u64).max(1) - 1;
+        b.status(StatusCode::PARTIAL_CONTENT)
+            .header("Content-Range", format!("bytes {start}-{end}/{total}"))
+            .body(data)
+            .unwrap()
+    } else {
+        b.header("Cache-Control", "max-age=31536000, immutable").body(data).unwrap()
+    }
+}
+
+/// A piece of a linked video on disk. Only video files are served.
+fn file_piece(path: &str, start: u64, end: Option<u64>) -> Res<(String, u64, Vec<u8>)> {
+    use std::io::{Read, Seek, SeekFrom};
+    let p = Path::new(path);
+    let mime = store::mime_of(p).to_string();
+    if !mime.starts_with("video/") {
+        return Err("Not a video".into());
+    }
+    let mut f = std::fs::File::open(p).map_err(|e| e.to_string())?;
+    let total = f.metadata().map_err(|e| e.to_string())?.len();
+    if start >= total {
+        return Ok((mime, total, vec![]));
+    }
+    let end = end.unwrap_or(total - 1).min(total - 1).min(start + (4 << 20) - 1);
+    f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; (end - start + 1) as usize];
+    f.read_exact(&mut buf).map_err(|e| e.to_string())?;
+    Ok((mime, total, buf))
+}
+
 /// Writes bytes made by the page (a picture with its drawing, say) to a file.
 #[tauri::command]
 async fn write_file(dest: String, data: Vec<u8>) -> Res<()> {
@@ -356,16 +514,24 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("media", |ctx, req, responder| {
             let app = ctx.app_handle().clone();
             let id = req.uri().path().trim_start_matches('/').to_string();
+            let range = range_of(&req);
             std::thread::spawn(move || {
-                let res = match app.state::<Store>().media(&id) {
-                    Ok((mime, data)) => Response::builder()
-                        .header("Content-Type", mime)
-                        .header("Access-Control-Allow-Origin", "*")
-                        .header("Cache-Control", "max-age=31536000, immutable")
-                        .body(data),
-                    Err(e) => Response::builder().status(StatusCode::NOT_FOUND).body(e.into_bytes()),
+                let s = app.state::<Store>();
+                // Videos ask for pieces (Range); pictures and PDFs come whole.
+                let res = match range {
+                    Some((a, b)) => s.media_range(&id, a, b).map(|(mime, total, data)| answer(&mime, total, a, data, true)),
+                    None => s.media(&id).map(|(mime, data)| { let n = data.len() as u64; answer(&mime, n, 0, data, false) }),
                 };
-                responder.respond(res.unwrap());
+                responder.respond(res.unwrap_or_else(|e| Response::builder().status(StatusCode::NOT_FOUND).body(e.into_bytes()).unwrap()));
+            });
+        })
+        // vfile://<path> plays a linked video straight from the disk, a piece at a time.
+        .register_asynchronous_uri_scheme_protocol("vfile", |_ctx, req, responder| {
+            let path = pct_decode(req.uri().path().trim_start_matches('/'));
+            let (a, b) = range_of(&req).unwrap_or((0, None));
+            std::thread::spawn(move || {
+                let res = file_piece(&path, a, b).map(|(mime, total, data)| answer(&mime, total, a, data, true));
+                responder.respond(res.unwrap_or_else(|e| Response::builder().status(StatusCode::NOT_FOUND).body(e.into_bytes()).unwrap()));
             });
         })
         .setup(|app| {
@@ -384,6 +550,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            save_pdf,
             saves_info,
             set_saves_dir,
             list_checklists,
@@ -407,6 +574,10 @@ pub fn run() {
             media_bytes,
             media_save,
             write_file,
+            file_size,
+            checklist_size,
+            add_video,
+            add_media_data,
             pdf_text_get,
             pdf_text_set,
             log_add,

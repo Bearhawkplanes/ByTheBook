@@ -4,8 +4,20 @@
   import { app } from './app.svelte';
   import { api, mediaUrl } from './api';
   import Icon from './Icon.svelte';
+  import { withMarks } from './annot';
+  import type { Item, Media } from './model';
 
-  let menu = $state<{ x: number; y: number; id: string; name: string } | null>(null);
+  let menu = $state<{ x: number; y: number; id: string; name: string; m: Media | null } | null>(null);
+
+  /** The checklist picture with this id (work photos have no drawings). */
+  function find(id: string): Media | null {
+    let found: Media | null = null;
+    const walk = (i: Item) => { for (const m of i.media) if (m.id === id) found = m; i.steps.forEach(walk); };
+    app.doc?.sections.forEach((s) => s.items.forEach(walk));
+    return found;
+  }
+  const marked = $derived(!!menu?.m?.ann?.length);
+  const clean = (n: string) => n.replace(/[<>:"/\\|?*]/g, '_');
 
   function open(e: MouseEvent) {
     const img = (e.target as HTMLElement).closest<HTMLElement>('[data-media]');
@@ -16,47 +28,38 @@
       return;
     }
     e.preventDefault();
-    const x = Math.min(e.clientX, window.innerWidth - 210), y = Math.min(e.clientY, window.innerHeight - 130);
-    menu = { x, y, id: img.dataset.media!, name: img.dataset.name || 'picture.jpg' };
+    const x = Math.min(e.clientX, window.innerWidth - 250), y = Math.min(e.clientY, window.innerHeight - 170);
+    const id = img.dataset.media!;
+    menu = { x, y, id, name: img.dataset.name || 'picture.jpg', m: find(id) };
   }
 
-  async function saveAs() {
+  /** Saves the picture; with drawings (if it has any and `plain` is false) it is saved as a PNG. */
+  async function saveAs(plain = false) {
     const m = menu!;
     menu = null;
-    const ext = m.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const dest = await save({ defaultPath: m.name.replace(/[<>:"/\\|?*]/g, '_'), filters: [{ name: 'Picture', extensions: [ext] }] });
+    const draw = !plain && !!m.m?.ann?.length;
+    const base = m.name.replace(/\.[^.]+$/, '');
+    const ext = draw ? 'png' : m.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const dest = await save({ defaultPath: clean(draw ? `${base} (marked).png` : m.name), filters: [{ name: 'Picture', extensions: [ext] }] });
     if (!dest) return;
-    try { await api.mediaSave(m.id, dest); app.say('Picture saved.'); } catch (e) { app.fail(e); }
+    try {
+      if (draw) await api.writeFile(dest, new Uint8Array(await (await withMarks(m.m!)).arrayBuffer()));
+      else await api.mediaSave(m.id, dest);
+      app.say(draw ? 'Picture saved with its drawings.' : 'Picture saved.');
+    } catch (e) { app.fail(e); }
   }
 
   async function copy() {
     const m = menu!;
     menu = null;
     try {
-      // The clipboard takes PNG only: redraw the picture as PNG.
-      const blob = await (await fetch(mediaUrl(m.id))).blob();
-      const bmp = await createImageBitmap(blob);
-      const c = document.createElement('canvas');
-      c.width = bmp.width;
-      c.height = bmp.height;
-      c.getContext('2d')!.drawImage(bmp, 0, 0);
-      const png = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('Could not copy'))), 'image/png'));
+      // The clipboard takes PNG only: redraw the picture as PNG (with its drawings, unless they are hidden).
+      const png = await withMarks(m.m && !app.annHidden ? m.m : { id: m.id, name: m.name, mime: '', cap: '' });
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
       app.say('Picture copied. Paste it into an email or document.');
     } catch (e) { app.fail(e); }
   }
 
-  async function openOutside() {
-    const m = menu!;
-    menu = null;
-    // Write a temporary copy and open it in the person's picture viewer.
-    try {
-      const { tempDir, join } = await import('@tauri-apps/api/path');
-      const dest = await join(await tempDir(), `ByTheBook ${m.id.slice(0, 6)} ${m.name.replace(/[<>:"/\\|?*]/g, '_')}`);
-      await api.mediaSave(m.id, dest);
-      await api.openPath(dest);
-    } catch (e) { app.fail(e); }
-  }
 </script>
 
 <svelte:window oncontextmenu={open} onmousedown={(e) => { if (menu && !(e.target as HTMLElement).closest('.pmenu')) menu = null; }}
@@ -64,9 +67,9 @@
 
 {#if menu}
   <div class="pmenu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
-    <button role="menuitem" onclick={saveAs}><Icon name="save" size={16} />Save picture as…</button>
-    <button role="menuitem" onclick={copy}><Icon name="copy" size={16} />Copy picture</button>
-    <button role="menuitem" onclick={openOutside}><Icon name="image" size={16} />Open in another program</button>
+    <button role="menuitem" onclick={copy}><Icon name="copy" size={16} />Copy picture{marked && !app.annHidden ? ' (with drawings)' : ''}</button>
+    <button role="menuitem" onclick={() => saveAs()}><Icon name="save" size={16} />{marked ? 'Download with drawings…' : 'Download picture…'}</button>
+    {#if marked}<button role="menuitem" onclick={() => saveAs(true)}><Icon name="save" size={16} />Download without drawings…</button>{/if}
   </div>
 {/if}
 

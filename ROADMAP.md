@@ -18,12 +18,12 @@ All P0 items were built and tried in the running app on Dec 16, 2026 (import, ch
 | 5 | Checklist structure | Sections > main items > steps; add, rename, delete, reorder (move up/down) | ✅ |
 | 6 | Check off work | Tick steps with name + time stamp; a main item ticks when all its steps are done; progress per item, section and whole job | ✅ |
 | 7 | Autosave | Debounced save after every change and when leaving a checklist | ✅ |
-| 8 | Details panel | Notes, qty, size, values/spec, ref. page, which PDF, source (manual / custom) | ✅ |
-| 9 | Pictures on items | Add images from disk, view large or as a grid, caption, remove | ✅ |
+| 8 | Details panel | Notes, qty, size, values/spec, PDF pages (a list like `3, 7-9`), which PDF, source (manual / custom) | ✅ |
+| 9 | Pictures on items | Add images from disk; Fit, Stack and Grid views (remembered); double-click to zoom in Fit view, drag to move around; caption, remove | ✅ |
 | 10 | PDF manual | Attach PDFs to the checklist; viewer with page nav and zoom; a step jumps to its ref. page | ✅ |
 | 11 | Import from text | Outline format (`#`, `##`, `-`, `>`, `\| qty:` …) and JSON, live preview, "Copy instructions for an AI" | ✅ |
-| 12 | Activity log | Every check, uncheck, sign-off and work photo recorded in the checklist file; filter by person, kind and words; save as CSV (opens in Excel) | ✅ |
-| 13 | Section tabs + jump | Tabs along the top of the list that scroll to a section | ✅ |
+| 12 | Activity log | Every check, uncheck, sign-off and work photo recorded in the checklist file; filter by person, kind and words; save as CSV (opens in Excel). Also from the main menu (⋯ > Activity log) without opening the checklist | ✅ |
+| 13 | Section tabs + jump | Boxed tabs with a visible scroll bar; the bar follows as you scroll and slides when you jump; a done section's tab turns green with a tick, and the section gets a green edge on the left. Centred section titles, each main item in its own box with its steps inside | ✅ |
 
 ## P1: needed for real shop use (next)
 
@@ -31,41 +31,46 @@ All P0 items were built and tried in the running app on Dec 16, 2026 (import, ch
 |---|---|---|---|
 | 14 | Sign-offs | Sign-off sections; main item sign-off with a name (no PIN yet) | ✅ (names, no PIN) |
 | 15 | Search in the checklist | Ctrl+F; hits highlighted, Enter / Shift+Enter steps through them, opens folded items | ✅ |
-| 16 | Undo / redo for building | Ctrl+Z / Ctrl+Shift+Z and buttons in Edit mode; check-offs, sign-offs and work photos are never undone and clear the history | ✅ |
-| 17 | Keyboard | ↑/↓, ←/→ fold, Space, Ctrl+E, Enter adds the next line, Delete; Ctrl+B section, Ctrl+N main item, Ctrl+M step, R rename; Tab / Shift+Tab switch the right-hand tabs; Ctrl+S save, Ctrl+P print; main menu: Ctrl+N, Ctrl+A, Shift+↑/↓, F2, Backspace (folder up). Not yet: changing the keys | ✅ |
+| 16 | Undo / redo for building | Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (no buttons: owner's choice); check-offs, sign-offs and work photos are never undone and clear the history | ✅ |
+| 17 | Keyboard | Fixed: Tab switches between the checklist and the right side (orange line; on the right ↑/↓ change tabs), ↑/↓ line, Shift+↑/↓ section, Ctrl+↑/↓ main item, ←/→ pictures (Pictures tab) or fold, Delete, Enter adds the next line. **Changeable** (Menu > Shortcuts…, or Settings): save, undo/redo, Edit, search, check, fold, new section / main item / step, rename, select all, add pictures / work photos, each right-hand tab, next/previous tab, hide drawings, PDF screen, work photos, log, print, settings, menu, back to checklists, go to section 1-10. A key given to one action is taken from another; Reset puts them back. Main menu: Ctrl+N, Ctrl+A, Shift+↑/↓, F2, Backspace (folder up) | ✅ |
 | 18 | Work photos | Proof photos per line with who/when, a Work photos tab, a gallery page, full-screen viewer with Jump to; can't be removed after sign-off | ✅ |
 | 19 | Start a new job / fresh copy | Copy content, clear progress | ✅ (main menu: Start a new job, Duplicate) |
 | 20 | Folders on the main menu | Folders and sub-folders in the sidebar; drag checklists (or folders) onto a folder, or "Move to…"; a folder shows its sub-folders' checklists too; search box; deleting a folder keeps its checklists. Stored as names only (`.folders.json`), files never move | ✅ |
-| 21 | PDF viewer, full | Search across every PDF (words read once and kept in the file), matches highlighted on the page, the PDF's own contents list, your own bookmarks, full PDF screen (top-bar PDF button): PDF list, every page listed under the PDF's own chapters with its first line or your name for it, name pages, search page numbers / names / words, and a step box to link the page (or a page range) to each step in turn (L, Shift+L, [ ]) | ✅ |
-| 22 | Printable checklist (PDF export) | Print / export (Ctrl+P): blank or with check-offs, details, notes, pictures, work photos; name/date boxes; "Microsoft Print to PDF" makes the PDF. Also: full copy or blank copy of the .btb file | ✅ (not yet tried on real paper) |
+| 21 | PDF viewer, full | PDF tab: "This step" stacks every page on the selected line (Remove from step), "Whole PDF" shows one whole page at a time (◀ ▶, ←/→, page box) with **Add to step**. PDF screen (top-bar PDF button): every page in one scrolling stack, **Add to step** (or A) goes back to the checklist where the next line clicked gets the page (banner, Esc cancels); green chips show the steps on each page. A line can have several pages. Highlighter: drag over text on any page (works on scanned pages too), click a highlight to remove it. Search across every PDF (page numbers, printed page numbers like "p.ii", page names, chapters, bookmarks, words); "7 of 23" steps through each match (Enter / Shift+Enter), the current one in orange; Only matches. Page list: the PDF's own page numbers (Both / Book / File), your own chapters (Options > Add chapter; right-click to rename, move or delete) which replace the PDF's bookmarks, coloured page rows | ✅ |
+| 22 | Printable checklist (PDF export) | Print / export (Ctrl+P): **Save as PDF…** writes the file straight away (no printer dialog), or Print…. Cover page (project, serial no., technician, inspector, dates, progress, section summary), each section on a new page, items 1.1 with steps a, b, c, qty/size/spec/manual page, notes, pictures, done by and when or blank initials lines, grey inspector sign-off bars, Remarks and final signature, page X of Y. Letter or A4; blank or with check-offs. Samples in `samples/` | ✅ |
 | 23 | Backups | Every 10 min while changing, and on close, into `Backups/<checklist>/`; newest 3 kept; restore opens as a new checklist next to the original | ✅ |
 | 24 | Shrink big photos | 2560 px, turned upright, 480 px previews for work photos; runs off the UI thread (Settings switch) | ✅ |
-| 25 | Settings | Dark (default) / light / match Windows; every base colour editable per theme; size (Ctrl +/−/0); name; shrink switch; save folder | ✅ |
-| 26 | Multi-select | Main menu: Ctrl/Shift click, move, delete. Checklist (Edit): Ctrl/Shift click, Ctrl+A; set PDF, set page, delete (one undo step) | ✅ |
+| 25 | Settings | Tabs down the left: Appearance (dark default / light / match Windows, size Ctrl +/−/0, every colour per theme), You and people, Shortcuts, Pictures (shrink switch), This checklist (storage used, mechanical wording), Save folder | ✅ |
+| 26 | Multi-select | Main menu: Ctrl/Shift click, move, delete. Checklist (Edit): Ctrl/Shift click, Ctrl+A; set PDF, set pages, delete (one undo step). Menu > Set PDF for lines without one… | ✅ |
 | 27 | Drag & drop | Drop on the window: .btb / outline files import on the main menu; pictures go to the selected line (Edit) or as work photos (Work); PDFs add a manual (Edit) | ✅ |
 
 ## P2: valuable, can wait
 
 | # | Feature | Notes | State |
 |---|---|---|---|
-| 28 | Video player + clips | Link or import videos, mark start/end, attach clips to steps; ffmpeg as a Tauri sidecar | ⬜ |
-| 29 | Drawing and text on pictures | Strokes and text stored as data over the image | ⬜ |
-| 30 | Right-click a picture | Save as, copy, open in another program (pictures and work photos everywhere) | ✅ |
+| 28 | Video player + clips | Top bar > Video. Add a video: import it into the file (up to 300 MB) or call to the file on disk. Play, ±5 s, speed, a time bar to click or drag. Select Timestamps: two green handles and Start / End boxes (I / O keys), Play selection. Assign to…: Install selection (the part is recorded into the file at Native / 720p / 480p, with or without sound, pick by size) or Call to timestamps (plays from the video), then pick the step (search, section tabs, Assign here, ↑/↓ Enter). Clips show on the Pictures tab as a still until clicked, then loop their part. Videos picked or dropped on a line go to the player. Videos are read a piece at a time (no ffmpeg needed) | ✅ |
+| 29 | Drawing and text on pictures | Edit mode, Fit view: Draw (8 colours, size) and Text (click to place; drag to move, click to change or remove); undo the last mark, clear all. Stored as data over the picture, the picture itself is never changed. The eye hides them all without deleting. Text: 7 fonts every Windows computer has, bold, 8 colours or any colour | ✅ |
+| 30 | Right-click a picture | Copy (with drawings unless hidden), Download with drawings, Download without drawings (pictures and work photos everywhere) | ✅ |
 | 31 | Mechanical wording switch | In Print / export, saved per checklist: Project / Serial no. / Technician / Inspector boxes, "inspector sign-off", "Torque / spec" label | ✅ |
 | 32 | Auto-update | `tauri-plugin-updater` + GitHub release workflow | ⬜ |
 | 33 | Portable mode | A `Checklists` folder next to ByTheBook.exe is used automatically | ✅ |
 | 34 | Loading screen | Probably unnecessary: Tauri starts fast | ⬜ |
 | 35 | Tutorial | Was a placeholder; decide what it should be | ⬜ |
-| 36 | Visual redesign | Owner picked option A (refined current dark look). Done: top bar is Edit / Menu / Settings (Photos, Log, Print, Import, Backups, Save a copy moved into Menu), name badge, draggable divider between list and right side (remembered; double-click resets). Main menu and pop-ups carried over (shared window style, outlined buttons, name badge + gear in the sidebar). Demo engine checklist added (button on main menu; pictures + 9-page PDF built into the app, sources in scripts/) | 🔨 |
+| 36 | Visual redesign | Owner picked option A (refined current dark look). Done: undo/redo buttons removed from the top bar (keys only); boxed main items and centred section titles;  top bar is Edit / Menu / Settings (Photos, Log, Print, Import, Backups, Save a copy moved into Menu), name badge, draggable divider between list and right side (remembered; double-click resets). Main menu and pop-ups carried over (shared window style, outlined buttons, name badge + gear in the sidebar). Demo engine checklist added (button on main menu; pictures + 9-page PDF built into the app, sources in scripts/) | 🔨 |
 
 ## P3: skipped for now (owner's decision)
 
 | # | Feature | Notes |
 |---|---|---|
-| 37 | Profile, PINs, roster, Boss role | Names are typed for now |
+| 37 | PINs, Boss role, recovery code | The People list (names only) is done: Menu > People…, the name badge, or Settings; pick who is working, add or take off names |
 | 38 | Tamper detection, error codes, recovery codes | |
 | 39 | Worker mode, master file lock | |
 | 40 | PIN-protected log, edit unlock | |
+
+## Found in the old app (checked Dec 16, 2026)
+
+Everything found is now in the rebuild except what the owner skipped (P3: PINs, tamper detection, worker mode, master file).
+Not carried over on purpose: the 5,000-entry log cap and the 2 GB file limit (the SQLite file needs neither), the loading screen and its custom animation.
 
 ## Later (from the old notes)
 

@@ -16,7 +16,10 @@
   import ExportDialog from '$lib/ExportDialog.svelte';
   import PrintView from '$lib/PrintView.svelte';
   import PdfScreen from '$lib/PdfScreen.svelte';
+  import VideoScreen from '$lib/VideoScreen.svelte';
   import PictureMenu from '$lib/PictureMenu.svelte';
+  import KeysDialog from '$lib/KeysDialog.svelte';
+  import PeopleDialog from '$lib/PeopleDialog.svelte';
   import { theme } from '$lib/theme.svelte';
   theme.apply();
 
@@ -55,13 +58,16 @@
 {/if}
 
 {#if app.pdfBig && app.doc}<div class="bigpdf"><PdfScreen /></div>{/if}
+{#if app.videoOpen && app.doc}<div class="bigpdf"><VideoScreen /></div>{/if}
 {#if app.importOpen}<ImportDialog />{/if}
-{#if app.logOpen}<LogDialog />{/if}
+{#if app.logOpen || app.logFor}<LogDialog />{/if}
 {#if app.galleryOpen && app.doc}<Gallery />{/if}
 {#if app.viewer}<PhotoViewer />{/if}
 {#if app.settingsOpen}<SettingsDialog />{/if}
 {#if app.backupsFor}<BackupsDialog s={app.backupsFor} />{/if}
 {#if app.exportOpen && app.doc}<ExportDialog />{/if}
+{#if app.keysOpen}<KeysDialog />{/if}
+{#if app.peopleOpen}<PeopleDialog />{/if}
 {#if app.ask}<AskDialog ask={app.ask} />{/if}
 {#if app.toast}
   {#key app.toast.n}<div class="toast" role="status">{app.toast.text}</div>{/key}

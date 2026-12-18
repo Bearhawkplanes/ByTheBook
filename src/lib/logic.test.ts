@@ -254,3 +254,58 @@ describe('page links', async () => {
     expect(m.pageLabel('7\n')).toBe('');
   });
 });
+
+describe('page lists', async () => {
+  const m = await import('./model');
+  it('reads, adds and removes pages', () => {
+    expect(m.pageList('12, 15, 20-22')).toEqual([12, 15, 20, 21, 22]);
+    expect(m.pageList('5-3; 4')).toEqual([3, 4, 5]);
+    expect(m.pageList('see 4')).toEqual([]);
+    expect(m.pagesText([9, 3, 4, 5, 5])).toBe('3-5, 9');
+    expect(m.addPage('3-5', 9)).toBe('3-5, 9');
+    expect(m.addPage('3, 5', 4)).toBe('3-5');
+    expect(m.addPage('', 7)).toBe('7');
+    expect(m.removePage('3-5, 9', 4)).toBe('3, 5, 9');
+    expect(m.removePage('7', 7)).toBe('');
+  });
+  it('counts every listed page as linked', () => {
+    const d = m.mkDoc('x');
+    d.pdfs = [{ id: 'A', name: 'A' }];
+    const s = m.mkSection('S');
+    s.items = [m.mkItem('Main', { page: '2, 6-7' })];
+    d.sections = [s];
+    expect([...m.linkedPages(d, 'A').keys()]).toEqual([2, 6, 7]);
+  });
+  it('keeps highlights through save and load', () => {
+    const d = m.fixDoc({ pdfs: [{ id: 'A', name: 'A', hl: [{ p: 2, x: 0.1, y: 0.2, w: 0.3, h: 0.05 }, { p: 0, x: 0, y: 0, w: 1, h: 1 }] }] });
+    expect(d.pdfs[0].hl).toEqual([{ p: 2, x: 0.1, y: 0.2, w: 0.3, h: 0.05 }]);
+  });
+});
+
+describe('drawings on pictures', async () => {
+  const m = await import('./model');
+  it('keep through save and load, and bad ones are dropped', () => {
+    const ann = [
+      { k: 'l', c: '#e53935', w: 0.008, p: [0.1, 0.2, 0.3, 0.4] },
+      { k: 't', c: '#ffffff', z: 0.04, x: 0.5, y: 0.5, s: 'Check here' },
+      { k: 'l', c: '#000', w: 0.01, p: [] },
+      { k: 't', c: '#000', z: 0.04, x: 0, y: 0, s: '' },
+    ];
+    const d = m.fixDoc({ sections: [{ title: 'S', items: [{ text: 'A', media: [{ id: 'p1', name: 'a.jpg', ann }, { id: 'p2', name: 'b.jpg' }] }] }] });
+    const media = d.sections[0].items[0].media;
+    expect(media[0].ann).toEqual(ann.slice(0, 2));
+    expect('ann' in media[1]).toBe(false);
+  });
+});
+
+describe('PDF page numbers', async () => {
+  const { pagesByLabel } = await import('./pdf');
+  it('finds pages by the number printed on them', () => {
+    const labels = ['i', 'ii', '1', '2', '3'];
+    expect(pagesByLabel(labels, '2')).toEqual([4]);
+    expect(pagesByLabel(labels, 'p.2')).toEqual([4]);
+    expect(pagesByLabel(labels, 'page ii')).toEqual([2]);
+    expect(pagesByLabel(labels, 'torque')).toEqual([]);
+    expect(pagesByLabel(null, '2')).toEqual([]);
+  });
+});

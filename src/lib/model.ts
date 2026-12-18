@@ -1,6 +1,26 @@
 // The checklist as the screens use it. Saved as JSON in the `doc` table of the .btb file.
 
-export type Media = { id: string; name: string; mime: string; cap: string };
+/** A drawing on a picture, kept apart from the picture itself. Positions and sizes are fractions of the picture's
+ * width (x, w, z) and height (y). `l`: a pen line through points [x0, y0, x1, y1, …]; `t`: text. */
+export type Mark =
+  | { k: 'l'; c: string; w: number; p: number[] }
+  | { k: 't'; c: string; z: number; x: number; y: number; s: string; b?: boolean; f?: string };
+/** A picture or video clip on a line. A video clip has `kind: 'video'`: either its own copy in the file (installed:
+ * `id` is the media record), or a part of a checklist video played straight from it (called: `vid` + `t0`/`t1` seconds). */
+export type Media = { id: string; name: string; mime: string; cap: string; ann?: Mark[]; kind?: 'video'; vid?: string; t0?: number; t1?: number };
+/** A video of the checklist: copied into the file (`id` is its media record) or linked (`path` on disk). */
+export type Video = { id: string; name: string; size: number; mime?: string; path?: string };
+
+function fixMarks(a: any): Mark[] | undefined {
+  if (!Array.isArray(a)) return undefined;
+  const n = (v: any, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const out: Mark[] = [];
+  for (const m of a) {
+    if (m?.k === 'l' && Array.isArray(m.p) && m.p.length >= 2) out.push({ k: 'l', c: String(m.c || '#e53935'), w: n(m.w, 0.006), p: m.p.map((v: any) => n(v)) });
+    else if (m?.k === 't' && m.s) out.push({ k: 't', c: String(m.c || '#e53935'), z: n(m.z, 0.04), x: n(m.x), y: n(m.y), s: String(m.s), ...(m.b ? { b: true } : {}), ...(m.f ? { f: String(m.f) } : {}) });
+  }
+  return out.length ? out : undefined;
+}
 /** Proof photo of work done: `id` the photo, `tid` its small preview. */
 export type WorkPhoto = { id: string; tid: string; name: string; by: string; at: number };
 
@@ -28,8 +48,11 @@ export type Item = {
 
 export type Section = { id: string; title: string; sign: boolean; items: Item[] };
 /** `marks`: the person's own bookmarks in this PDF. */
-export type Pdf = { id: string; name: string; marks?: { p: number; t: string }[] };
-export type Doc = { v: 1; name: string; manual: string; mech: boolean; pdfs: Pdf[]; sections: Section[] };
+/** A highlighter box on a page, as fractions of the page's width and height. */
+export type Hl = { p: number; x: number; y: number; w: number; h: number; c?: string };
+/** `marks` page names, `hl` highlights on pages, `ch` your own chapters (from page p), `rc` coloured rows in the page list. */
+export type Pdf = { id: string; name: string; marks?: { p: number; t: string }[]; hl?: Hl[]; ch?: { p: number; t: string }[]; rc?: { p: number; c: string }[] };
+export type Doc = { v: 1; name: string; manual: string; mech: boolean; pdfs: Pdf[]; videos: Video[]; sections: Section[] };
 
 export const uid = () => crypto.randomUUID().replace(/-/g, '').slice(0, 12);
 
@@ -40,7 +63,7 @@ export function mkItem(text = '', o: Partial<Item> = {}): Item {
   };
 }
 export const mkSection = (title = '', sign = false): Section => ({ id: uid(), title, sign, items: [] });
-export const mkDoc = (name: string): Doc => ({ v: 1, name, manual: '', mech: false, pdfs: [], sections: [] });
+export const mkDoc = (name: string): Doc => ({ v: 1, name, manual: '', mech: false, pdfs: [], videos: [], sections: [] });
 
 /** Fill in fields missing from older or hand-written JSON. */
 export function fixDoc(d: any): Doc {
@@ -54,7 +77,14 @@ export function fixDoc(d: any): Doc {
     i.at = Number(x?.at) || 0;
     i.open = x?.open !== false;
     i.sign = x?.sign?.by ? { by: String(x.sign.by), at: Number(x.sign.at) || 0 } : null;
-    i.media = Array.isArray(x?.media) ? x.media.filter((m: any) => m?.id).map((m: any) => ({ id: m.id, name: m.name ?? '', mime: m.mime ?? '', cap: m.cap ?? '' })) : [];
+    i.media = Array.isArray(x?.media) ? x.media.filter((m: any) => m?.id).map((m: any) => {
+      const ann = fixMarks(m.ann);
+      const vid = m.kind === 'video' ? {
+        kind: 'video' as const,
+        ...(m.vid ? { vid: String(m.vid), t0: Math.max(0, Number(m.t0) || 0), t1: Math.max(0, Number(m.t1) || 0) } : {}),
+      } : {};
+      return { id: m.id, name: m.name ?? '', mime: m.mime ?? '', cap: m.cap ?? '', ...(ann ? { ann } : {}), ...vid };
+    }) : [];
     i.wp = Array.isArray(x?.wp) ? x.wp.filter((w: any) => w?.id).map((w: any) => ({ id: w.id, tid: w.tid || w.id, name: w.name ?? '', by: w.by ?? '', at: Number(w.at) || 0 })) : [];
     i.steps = main && Array.isArray(x?.steps) ? x.steps.map((s: any) => it(s, false)) : [];
     return i;
@@ -67,6 +97,13 @@ export function fixDoc(d: any): Doc {
     pdfs: Array.isArray(d?.pdfs) ? d.pdfs.filter((p: any) => p?.id).map((p: any) => ({
       id: p.id, name: p.name ?? 'PDF',
       ...(Array.isArray(p.marks) ? { marks: p.marks.filter((m: any) => Number(m?.p) > 0).map((m: any) => ({ p: Number(m.p), t: String(m.t ?? '') })) } : {}),
+      ...(Array.isArray(p.ch) ? { ch: p.ch.filter((c: any) => Number(c?.p) > 0 && c?.t).map((c: any) => ({ p: Number(c.p), t: String(c.t) })).sort((a: any, b: any) => a.p - b.p) } : {}),
+      ...(Array.isArray(p.rc) ? { rc: p.rc.filter((c: any) => Number(c?.p) > 0 && c?.c).map((c: any) => ({ p: Number(c.p), c: String(c.c) })) } : {}),
+      ...(Array.isArray(p.hl) ? { hl: p.hl.filter((h: any) => Number(h?.p) > 0 && Number(h?.w) > 0 && Number(h?.h) > 0).map((h: any) => ({ p: Number(h.p), x: Number(h.x) || 0, y: Number(h.y) || 0, w: Number(h.w), h: Number(h.h), ...(h.c ? { c: String(h.c) } : {}) })) } : {}),
+    })) : [],
+    videos: Array.isArray(d?.videos) ? d.videos.filter((v: any) => v?.id).map((v: any) => ({
+      id: String(v.id), name: String(v.name ?? 'Video'), size: Number(v.size) || 0,
+      ...(v.mime ? { mime: String(v.mime) } : {}), ...(v.path ? { path: String(v.path) } : {}),
     })) : [],
     sections: (Array.isArray(d?.sections) ? d.sections : []).map((s: any) => ({
       id: s?.id ? String(s.id) : uid(),
@@ -95,7 +132,8 @@ export function sectionProgress(s: Section) {
 /** Every media id the checklist still uses (the rest is removed from the file on close). */
 export function usedMedia(d: Doc): string[] {
   const ids = new Set(d.pdfs.map((p) => p.id));
-  const walk = (i: Item) => { i.media.forEach((m) => ids.add(m.id)); i.wp.forEach((w) => { ids.add(w.id); ids.add(w.tid); }); i.steps.forEach(walk); };
+  for (const v of d.videos ?? []) if (!v.path) ids.add(v.id);
+  const walk = (i: Item) => { i.media.forEach((m) => { if (!m.vid) ids.add(m.id); }); i.wp.forEach((w) => { ids.add(w.id); ids.add(w.tid); }); i.steps.forEach(walk); };
   d.sections.forEach((s) => s.items.forEach(walk));
   return [...ids];
 }
@@ -116,6 +154,34 @@ export const fmtTime = (ms: number) =>
 
 export const fmtDate = (ms: number) =>
   ms ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+
+/** Every page a line points to: "12, 15, 20-22" → [12, 15, 20, 21, 22]. Sorted, no repeats, at most 500. */
+export function pageList(page: string): number[] {
+  const out = new Set<number>();
+  for (const part of (page || '').split(/[,;]+/)) {
+    const m = /^\s*(\d+)\s*(?:[-–]\s*(\d+))?\s*$/.exec(part);
+    if (!m) continue;
+    const a = parseInt(m[1], 10), b = m[2] ? parseInt(m[2], 10) : a;
+    for (let p = Math.min(a, b); p <= Math.max(a, b) && out.size < 500; p++) if (p > 0) out.add(p);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+/** Pages written back short: [3, 4, 5, 9] → "3-5, 9". */
+export function pagesText(pages: number[]): string {
+  const ps = [...new Set(pages)].filter((p) => p > 0).sort((a, b) => a - b);
+  const out: string[] = [];
+  for (let i = 0; i < ps.length; ) {
+    let j = i;
+    while (j + 1 < ps.length && ps[j + 1] === ps[j] + 1) j++;
+    out.push(j > i ? `${ps[i]}-${ps[j]}` : String(ps[i]));
+    i = j + 1;
+  }
+  return out.join(', ');
+}
+
+export const addPage = (page: string, n: number) => pagesText([...pageList(page), n]);
+export const removePage = (page: string, n: number) => pagesText(pageList(page).filter((p) => p !== n));
 
 /** "12" → [12, 12], "12-14" → [12, 14], anything else → null. */
 export function pageRange(page: string): [number, number] | null {
@@ -146,9 +212,9 @@ export type Linked = { id: string; text: string; sec: string };
 export function linkedPages(d: Doc, pdf: string): Map<number, Linked[]> {
   const out = new Map<number, Linked[]>();
   const add = (it: Item, parent: Item | null, sec: string) => {
-    const r = pageRange(it.page);
-    if (!r || pdfOf(d, it, parent) !== pdf) return;
-    for (let p = r[0]; p <= Math.min(r[1], r[0] + 500); p++) {
+    const ps = pageList(it.page);
+    if (!ps.length || pdfOf(d, it, parent) !== pdf) return;
+    for (const p of ps) {
       const list = out.get(p) ?? [];
       list.push({ id: it.id, text: it.text || '(no text)', sec });
       out.set(p, list);

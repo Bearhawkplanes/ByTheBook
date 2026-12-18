@@ -4,6 +4,7 @@
   import ItemRow from './ItemRow.svelte';
   import Panel from './Panel.svelte';
   import Icon from './Icon.svelte';
+  import { keys, comboOf, keyText } from './keys.svelte';
 
   const doc = $derived(app.doc!);
   const prog = $derived(progress(doc));
@@ -31,21 +32,56 @@
     return () => clearTimeout(t);
   });
 
-  // Section tabs follow the scroll position.
+  // Section tabs follow the scroll position: the current section is the last one whose top has
+  // reached the top of the list. A tab click holds that still until its own scroll has finished.
+  let tabsEl: HTMLElement | undefined = $state();
+  let ind = $state({ x: 0, w: 0 });
+  let holdUntil = 0;
+  function spy() {
+    if (!listEl || performance.now() < holdUntil) return;
+    const top = listEl.getBoundingClientRect().top + 12;
+    let id = '';
+    for (const el of listEl.querySelectorAll<HTMLElement>('[data-sec]')) {
+      if (el.getBoundingClientRect().top <= top) id = el.dataset.sec ?? '';
+      else break;
+    }
+    if (!id) id = doc.sections[0]?.id ?? '';
+    // At the very bottom, the last section counts even if its top never reaches the top.
+    if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 4) {
+      const secs = listEl.querySelectorAll<HTMLElement>('[data-sec]');
+      const last = secs[secs.length - 1];
+      if (last && last.getBoundingClientRect().top < listEl.getBoundingClientRect().bottom - 120) id = last.dataset.sec ?? id;
+    }
+    if (id !== current) current = id;
+  }
+  let spyFrame = 0;
+  function onScroll() {
+    cancelAnimationFrame(spyFrame);
+    spyFrame = requestAnimationFrame(spy);
+  }
+  $effect(() => { doc.sections.length; queueMicrotask(spy); });
+
+  // The orange bar slides under the current tab, and the tab strip keeps it in view.
   $effect(() => {
-    if (!listEl) return;
+    const id = current;
     doc.sections.length;
-    const io = new IntersectionObserver((es) => {
-      const vis = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-      if (vis[0]) current = (vis[0].target as HTMLElement).dataset.sec ?? '';
-    }, { root: listEl, rootMargin: '0px 0px -70% 0px' });
-    listEl.querySelectorAll('[data-sec]').forEach((el) => io.observe(el));
-    return () => io.disconnect();
+    const b = tabsEl?.querySelector<HTMLElement>(`[data-tab="${id}"]`);
+    if (!b || !tabsEl) return;
+    ind = { x: b.offsetLeft, w: b.offsetWidth };
+    const l = b.offsetLeft - 12, r = b.offsetLeft + b.offsetWidth + 12;
+    if (l < tabsEl.scrollLeft) tabsEl.scrollTo({ left: l, behavior: 'smooth' });
+    else if (r > tabsEl.scrollLeft + tabsEl.clientWidth) tabsEl.scrollTo({ left: r - tabsEl.clientWidth, behavior: 'smooth' });
   });
 
   function jump(id: string) {
     current = id;
-    listEl?.querySelector(`[data-sec="${id}"]`)?.scrollIntoView({ block: 'start' });
+    holdUntil = performance.now() + 600;
+    const el = listEl?.querySelector<HTMLElement>(`[data-sec="${id}"]`);
+    if (!el || !listEl) return;
+    const to = () => listEl!.scrollTop + el.getBoundingClientRect().top - listEl!.getBoundingClientRect().top;
+    listEl.scrollTo({ top: to() });
+    // Sections further up may change size as they come into view: settle on the right spot.
+    requestAnimationFrame(() => { if (listEl && el.isConnected) listEl.scrollTo({ top: to() }); holdUntil = performance.now() + 150; });
   }
 
   function newSection(after?: number) {
@@ -64,50 +100,117 @@
     return out;
   }
 
+  /** Moves the selection to row `id` and shows it. */
+  function goRow(id: string | undefined, top = false) {
+    if (!id) return;
+    app.select(id);
+    queueMicrotask(() => listEl?.querySelector(`[data-row="${id}"]`)?.scrollIntoView({ block: top ? 'center' : 'nearest' }));
+  }
+  /** ↑/↓ by line, Shift by section, Ctrl by main item. */
+  function step(d: 1 | -1, unit: 'row' | 'sec' | 'main') {
+    const rows = flat();
+    const i = rows.indexOf(app.sel ?? '');
+    if (unit === 'row') { goRow(rows[i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + d))]); return; }
+    if (unit === 'main') {
+      const mains = doc.sections.flatMap((s) => s.items.map((it) => it.id));
+      const w = app.selected;
+      const here = w ? (w.parent ?? w.item).id : '';
+      const k = mains.indexOf(here);
+      // From a step, ↑ goes to its own main item first.
+      goRow(k < 0 ? mains[d > 0 ? 0 : mains.length - 1] : d < 0 && w?.parent ? here : mains[Math.max(0, Math.min(mains.length - 1, k + d))]);
+      return;
+    }
+    const w = app.selected;
+    const si = w ? w.si : Math.max(0, doc.sections.findIndex((s) => s.id === current));
+    let n = w && d < 0 && doc.sections[si].items[0]?.id !== (w.parent ?? w.item).id ? si : si + d;
+    n = Math.max(0, Math.min(doc.sections.length - 1, n));
+    const sec = doc.sections[n];
+    if (sec?.items[0]) goRow(sec.items[0].id, true);
+    else if (sec) jump(sec.id);
+  }
+  function setTab(t: 'details' | 'images' | 'pdf' | 'photos') {
+    app.tab = t;
+    const w = app.selected;
+    if (t === 'pdf' && w) app.showPdfOf(w.item, w.parent);
+  }
+  const TABS = ['details', 'images', 'pdf', 'photos'] as const;
+
+  /** What each changeable shortcut does here (see keys.svelte.ts). */
+  const run: Record<string, () => void> = {
+    save: () => { app.dirty = true; app.flush(); app.say('Saved.'); },
+    undo: () => app.undo(),
+    redo: () => app.redo(),
+    redo2: () => app.redo(),
+    edit: () => (app.editing = !app.editing),
+    search: () => { searchEl?.focus(); searchEl?.select(); },
+    check: () => { if (app.sel) app.toggle(app.sel); },
+    fold: () => { const w = app.selected; if (w) { const m = w.parent ?? w.item; m.open = !m.open; if (!m.open && w.parent) app.select(m.id); } },
+    addsec: () => build('b'),
+    additem: () => build('n'),
+    addstep: () => build('m'),
+    rename: () => { if (app.editing && app.sel) rename(app.sel); },
+    selall: () => { if (app.editing) app.multi = app.rowOrder(); },
+    addImg: () => { if (app.sel) { app.editing = true; app.tab = 'images'; app.addPictures(app.sel); } },
+    addWp: () => { if (app.sel) { app.tab = 'photos'; app.addWorkPhotos(app.sel); } },
+    tabDetails: () => setTab('details'),
+    tabImages: () => setTab('images'),
+    tabPdf: () => setTab('pdf'),
+    tabPhotos: () => setTab('photos'),
+    nextTab: () => setTab(TABS[(TABS.indexOf(app.tab) + 1) % TABS.length]),
+    prevTab: () => setTab(TABS[(TABS.indexOf(app.tab) + TABS.length - 1) % TABS.length]),
+    hideMarks: () => { app.annHidden = !app.annHidden; app.say(app.annHidden ? 'Drawings hidden.' : 'Drawings shown.'); },
+    pdf: () => openPdf(),
+    video: () => (app.videoOpen = true),
+    gallery: () => (app.galleryOpen = true),
+    log: () => (app.logOpen = true),
+    export: () => (app.exportOpen = true),
+    settings: () => (app.settingsOpen = true),
+    menu: () => (menuOpen = !menuOpen),
+    home: () => app.leave(),
+    ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`sec${i + 1}`, () => { const s = doc.sections[i]; if (s) { if (s.items[0]) goRow(s.items[0].id, true); jump(s.id); } }])),
+  };
+
   function key(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing) return;
     if (menuOpen && e.key === 'Escape') { e.preventDefault(); menuOpen = false; return; }
-    if (app.ask || app.importOpen || app.logOpen || app.settingsOpen || app.galleryOpen || app.viewer || app.exportOpen || app.printing || app.pdfBig || app.backupsFor) return;
+    if (app.pickPage && e.key === 'Escape' && !app.pdfBig) { e.preventDefault(); app.pickPage = null; return; }
+    if (app.ask || app.importOpen || app.logOpen || app.settingsOpen || app.galleryOpen || app.viewer || app.exportOpen || app.printing || app.pdfBig || app.videoOpen || app.backupsFor || app.keysOpen || app.peopleOpen) return;
     const t = e.target as HTMLElement;
-    const typing = !!t.closest('input,textarea,select,[contenteditable]');
-    const k = e.key.toLowerCase();
-    if (e.ctrlKey && k === 'f') { e.preventDefault(); searchEl?.focus(); searchEl?.select(); return; }
+    const typing = !!t.closest?.('input,textarea,select,[contenteditable]');
     if (e.key === 'Escape' && t === searchEl) { app.search = ''; t.blur(); return; }
     if (e.key === 'Escape' && typing) { t.blur(); return; }
-    if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-      if (k === 's') { e.preventDefault(); app.dirty = true; app.flush(); return; }
-      if (k === 'p') { e.preventDefault(); app.exportOpen = true; return; }
-      if (k === 'b' || k === 'n' || k === 'm') { e.preventDefault(); build(k); return; }
-    }
-    if (typing) return; // inside a box, Ctrl+Z undoes the typing in that box
-    if (e.ctrlKey && ((k === 'z' && e.shiftKey) || k === 'y')) { e.preventDefault(); app.redo(); return; }
-    if (e.ctrlKey && k === 'z') { e.preventDefault(); app.undo(); return; }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const combo = comboOf(e);
+    const act = keys.find(combo);
+    // While typing, only shortcuts with Ctrl or Alt work, and never undo/redo (they undo the typing in that box).
+    if (act && run[act.id] && (!typing || (/^(Ctrl|Alt)\+/.test(combo) && !['undo', 'redo', 'redo2', 'selall'].includes(act.id)))) {
       e.preventDefault();
-      const rows = flat();
-      const i = rows.indexOf(app.sel ?? '');
-      const n = i < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
-      if (rows[n]) {
-        app.select(rows[n]);
-        listEl?.querySelector(`[data-row="${rows[n]}"]`)?.scrollIntoView({ block: 'nearest' });
-      }
-    } else if (e.key === ' ' && app.sel) { e.preventDefault(); app.toggle(app.sel); }
-    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-      const w = app.selected;
-      if (w && !w.parent && w.item.steps.length) w.item.open = e.key === 'ArrowRight';
-    } else if (e.key === 'Delete' && app.editing && app.multi.length > 1) app.removeMany(app.multi);
-    else if (e.key === 'Delete' && app.sel && app.editing) app.removeItem(app.sel);
-    else if (e.key === 'Escape' && app.multi.length) app.multi = [];
-    else if (k === 'a' && e.ctrlKey && app.editing) { e.preventDefault(); app.multi = app.rowOrder(); }
-    else if (e.key === 'e' && e.ctrlKey) { e.preventDefault(); app.editing = !app.editing; }
-    else if (k === 'r' && !e.ctrlKey && !e.altKey && app.editing && app.sel) { e.preventDefault(); rename(app.sel); }
-    else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      const order = ['details', 'images', 'pdf', 'photos'] as const;
-      const i = order.indexOf(app.tab);
-      app.tab = order[(i + (e.shiftKey ? order.length - 1 : 1)) % order.length];
-      const w = app.selected;
-      if (app.tab === 'pdf' && w) app.showPdfOf(w.item, w.parent);
+      if (typing && !['search', 'save'].includes(act.id)) t.blur();
+      run[act.id]();
+      return;
     }
+    if (typing || e.altKey) return;
+    const k = e.key;
+    if (k === 'Tab' && !e.ctrlKey) { e.preventDefault(); app.side = app.side === 'list' ? 'right' : 'list'; return; }
+    if ((k === 'ArrowDown' || k === 'ArrowUp') && app.side === 'right' && !e.shiftKey && !e.ctrlKey) {
+      // The right side: ↑/↓ go through its tabs, stopping at the ends.
+      e.preventDefault();
+      const i = TABS.indexOf(app.tab), j = Math.max(0, Math.min(TABS.length - 1, i + (k === 'ArrowDown' ? 1 : -1)));
+      if (j !== i) setTab(TABS[j]);
+      return;
+    }
+    if (k === 'ArrowDown' || k === 'ArrowUp') {
+      e.preventDefault();
+      step(k === 'ArrowDown' ? 1 : -1, e.shiftKey ? 'sec' : e.ctrlKey || e.metaKey ? 'main' : 'row');
+    } else if ((k === 'ArrowRight' || k === 'ArrowLeft') && !e.ctrlKey && !e.shiftKey) {
+      const w = app.selected;
+      // On the Pictures tab with more than one picture, the arrows go through the pictures (Panel does it).
+      if (app.tab === 'images' && (w?.item.media.length ?? 0) > 1) return;
+      if (app.tab === 'pdf' && app.pdfAll) return; // the PDF tab turns pages
+      if (w && !w.parent && w.item.steps.length) w.item.open = k === 'ArrowRight';
+      else if (w?.parent && k === 'ArrowLeft') { w.parent.open = false; app.select(w.parent.id); }
+    } else if (k === 'Delete' && app.editing && app.multi.length > 1) app.removeMany(app.multi);
+    else if (k === 'Delete' && app.sel && app.editing) app.removeItem(app.sel);
+    else if (k === 'Escape' && app.multi.length) app.multi = [];
   }
 
   function rename(id: string) {
@@ -177,13 +280,13 @@
     } else if (e.key === 'Home' || e.key === 'Enter') { e.preventDefault(); resetSplit(); }
   }
 
-  async function changeWho() {
-    const n = (await app.prompt('Who is working?', app.who, 'Save', 'Check-offs are recorded under this name.'))?.trim();
-    if (n) app.setWho(n);
-  }
+  const changeWho = () => (app.peopleOpen = true);
 </script>
 
-<svelte:window onkeydown={key} onmousedown={(e) => { if (menuOpen && !(e.target as HTMLElement).closest('.menuwrap')) menuOpen = false; }} />
+<svelte:window onkeydown={key} onmousedowncapture={(e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest?.('.panel')) app.side = 'right'; else if (t.closest?.('.list, .tabs')) app.side = 'list';
+}} onmousedown={(e) => { if (menuOpen && !(e.target as HTMLElement).closest('.menuwrap')) menuOpen = false; }} />
 
 <div class="screen" role="presentation"
   onfocusin={(e) => { if ((e.target as HTMLElement).matches('input:not(.search),textarea,select')) app.pendFrom(e.target); }}
@@ -199,12 +302,18 @@
         {#if menuOpen}
           <div class="menu" role="menu">
             <button role="menuitem" onclick={() => menu(() => (app.galleryOpen = true))}><Icon name="camera" size={16} /><span>Work photos</span><kbd>{photoCount || ''}</kbd></button>
-            <button role="menuitem" onclick={() => menu(() => (app.logOpen = true))}><Icon name="log" size={16} /><span>Activity log</span><kbd></kbd></button>
-            <button role="menuitem" onclick={() => menu(() => (app.exportOpen = true))}><Icon name="print" size={16} /><span>Print or export</span><kbd>Ctrl+P</kbd></button>
+            <button role="menuitem" onclick={() => menu(() => (app.logOpen = true))}><Icon name="log" size={16} /><span>Activity log</span><kbd>{keyText('log')}</kbd></button>
+            <button role="menuitem" onclick={() => menu(() => (app.exportOpen = true))}><Icon name="print" size={16} /><span>Print or export</span><kbd>{keyText('export')}</kbd></button>
             <hr />
             <button role="menuitem" onclick={() => menu(() => (app.importOpen = true))}><Icon name="import" size={16} /><span>Import text</span><kbd></kbd></button>
             <button role="menuitem" onclick={() => menu(() => (app.backupsFor = { id: app.id!, name: doc.name, done: prog.done, total: prog.total, updated: 0, size: 0 }))}><Icon name="history" size={16} /><span>Backups</span><kbd></kbd></button>
             <button role="menuitem" onclick={() => menu(() => app.exportOpenCopy(false))}><Icon name="share" size={16} /><span>Save a copy…</span><kbd></kbd></button>
+            <hr />
+            {#if app.editing && doc.pdfs.length}
+              <button role="menuitem" onclick={() => menu(() => app.pdfForUnlinked())}><Icon name="book" size={16} /><span>Set PDF for lines without one…</span><kbd></kbd></button>
+            {/if}
+            <button role="menuitem" onclick={() => menu(() => (app.keysOpen = true))}><Icon name="keyboard" size={16} /><span>Shortcuts…</span><kbd></kbd></button>
+            <button role="menuitem" onclick={() => menu(() => (app.peopleOpen = true))}><Icon name="user" size={16} /><span>People…</span><kbd></kbd></button>
             <hr />
             <button role="menuitem" onclick={() => menu(() => app.leave())}><Icon name="back" size={16} /><span>Close checklist</span><kbd></kbd></button>
           </div>
@@ -225,10 +334,6 @@
       </div>
     </div>
     <div class="right">
-      {#if app.editing}
-        <button class="hbtn icon" onclick={() => app.undo()} disabled={!app.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" size={17} /></button>
-        <button class="hbtn icon" onclick={() => app.redo()} disabled={!app.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" size={17} /></button>
-      {/if}
       <button class="who" onclick={changeWho} title="Change who is working">
         <span class="av" aria-hidden="true">{(app.who || '?').trim().charAt(0).toUpperCase()}</span><span class="wn">{app.who || 'Set your name'}</span>
       </button>
@@ -237,7 +342,8 @@
         <Icon name={app.editing ? 'check' : 'pencil'} size={15} />{app.editing ? 'Done editing' : 'Edit'}
       </button>
       <button class="tool" onclick={openPdf} title="The PDF screen: read the manual, name pages and link pages to steps"><Icon name="book" size={16} />PDF</button>
-      <button class="tool cog" onclick={() => (app.settingsOpen = true)} title="Settings" aria-label="Settings"><Icon name="gear" size={19} /></button>
+      <button class="tool" onclick={() => (app.videoOpen = true)} title="The video player: add videos and put clips on steps"><Icon name="video" size={17} />Video</button>
+      <button class="tool cog" onclick={() => (app.settingsOpen = true)} title="Settings" aria-label="Settings"><Icon name="gear" size={24} stroke={1.75} /></button>
     </div>
   </header>
 
@@ -255,16 +361,27 @@
         {/if}
       </div>
       {#if doc.sections.length}
-        <nav class="tabs" onwheel={(e) => { if (e.deltaY) { e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }}>
+        <nav class="tabs" bind:this={tabsEl} onwheel={(e) => { if (e.deltaY) { e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }}>
           {#each doc.sections as s, i (s.id)}
             {@const p = sectionProgress(s)}
-            <button class:on={current === s.id} class:done={p.total > 0 && p.done === p.total} onclick={() => jump(s.id)}>
-              <span class="tn">{i + 1}</span>{s.title || 'Untitled'}
+            <button data-tab={s.id} class:on={current === s.id} class:done={p.total > 0 && p.done === p.total} onclick={() => jump(s.id)}>
+              <span class="tn">{#if p.total > 0 && p.done === p.total}<Icon name="check" size={12} />{:else}{i + 1}{/if}</span>{s.title || 'Untitled'}
             </button>
           {/each}
+          <i class="ind" style:transform="translateX({ind.x}px)" style:width="{ind.w}px"></i>
         </nav>
       {/if}
 
+      {#if app.pickPage}
+        {@const pp = app.pickPage}
+        <div class="pickbar" role="status">
+          <Icon name="book" size={16} />
+          <span>Click the step to add <b>page {pp.page}</b>{doc.pdfs.length > 1 ? ` of ${doc.pdfs.find((p) => p.id === pp.pdf)?.name ?? 'the PDF'}` : ''} to.</span>
+          <span class="sp"></span>
+          <button class="btn sm" onclick={() => { app.pdfFor = { pdf: pp.pdf, page: pp.page, n: app.pdfFor.n + 1 }; app.pickPage = null; app.pdfBig = true; }}>Back to the PDF</button>
+          <button class="btn sm ghost" onclick={() => (app.pickPage = null)}>Cancel (Esc)</button>
+        </div>
+      {/if}
       {#if app.editing && app.multi.length > 1}
         <div class="bulk">
           <b>{app.multi.length} lines selected</b>
@@ -275,16 +392,16 @@
               {#each doc.pdfs as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
             </select>
           {/if}
-          <button class="btn sm" onclick={async () => { const v = await app.prompt('Ref. page for the selected lines', '', 'Set', 'Like 12 or 12-14. Leave empty to clear it.'); if (v != null) app.setMany(app.multi, (it) => (it.page = v.trim())); }}>Set page…</button>
+          <button class="btn sm" onclick={async () => { const v = await app.prompt('PDF pages for the selected lines', '', 'Set', 'Like 12, or 12-14, or 3, 7, 12-14. Leave empty to clear it.'); if (v != null) app.setMany(app.multi, (it) => (it.page = v.trim())); }}>Set pages…</button>
           <button class="btn sm danger" onclick={() => app.removeMany(app.multi)}><Icon name="trash" size={14} />Delete</button>
           <span class="sp"></span>
           <button class="btn sm ghost" onclick={() => (app.multi = [])}>Clear (Esc)</button>
         </div>
       {/if}
-      <div class="list" bind:this={listEl} role="tree" aria-label="Checklist">
+      <div class="list" class:kside={app.side === 'list'} class:picking={!!app.pickPage} bind:this={listEl} onscroll={onScroll} role="tree" aria-label="Checklist">
         {#each doc.sections as s, si (s.id)}
           {@const p = sectionProgress(s)}
-          <div class="sec" data-sec={s.id}>
+          <div class="sec" class:done={p.total > 0 && p.done === p.total} data-sec={s.id}>
             <div class="sechead">
               <div class="sl">
                 <span class="label">Section {si + 1}{s.sign ? ' · sign-off' : ''}</span>
@@ -350,7 +467,7 @@
   .screen { display: flex; flex-direction: column; height: 100vh; }
   header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 18px; padding: 10px 16px 10px 10px; background: var(--bar); color: var(--bar-ink); }
   .lft { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .cog { width: 36px; padding: 0; justify-content: center; }
+  .cog { width: 40px; padding: 0; justify-content: center; }
   .back { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 10px 0 6px; border: 0; background: none; color: var(--bar-ink-2); border-radius: var(--radius); }
   .back:hover { background: var(--bar-2); color: var(--bar-ink); }
   .title { min-width: 0; max-width: 560px; text-align: center; display: flex; flex-direction: column; align-items: center; }
@@ -364,9 +481,6 @@
   .saved { margin-left: 8px; color: var(--bar-go); opacity: 0; transition: opacity 0.4s; }
   .saved.show { opacity: 1; transition: none; }
   .right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-  .hbtn { display: inline-flex; align-items: center; height: 34px; padding: 0 8px; border: 0; background: none; color: var(--bar-ink); border-radius: var(--radius); }
-  .hbtn:hover { background: var(--bar-2); }
-  .hbtn:disabled { opacity: 0.35; cursor: default; background: none; }
   .who { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 5px; border: 1px solid var(--bar-2); border-radius: 17px; background: none; color: var(--bar-ink); font-size: 13.5px; margin: 0 4px; }
   .who:hover { background: var(--bar-2); }
   .av { width: 24px; height: 24px; border-radius: 50%; background: var(--bar-accent); color: var(--bar); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
@@ -393,26 +507,36 @@
   .split i { position: absolute; top: 50%; left: 50%; width: 3px; height: 36px; margin: -18px 0 0 -1.5px; border-radius: 2px; background: var(--ink-3); opacity: 0.45; transition: opacity 0.15s; }
   .split:hover, .split.dragging, .split:focus-visible { background: color-mix(in srgb, var(--accent) 45%, var(--rule-2)); }
   .split:hover i, .split.dragging i, .split:focus-visible i { opacity: 0.9; }
-  .tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--rule-2); overflow-x: auto; scrollbar-width: none; flex: none; }
-  .tabs button { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 12px; border: 0; background: none; color: var(--ink-2); border-bottom: 2px solid transparent; font-size: 13.5px; }
-  .tabs button:hover { color: var(--ink); }
-  .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
-  .tn { font-size: 11px; color: var(--ink-3); font-weight: 700; }
+  .tabs { position: relative; display: flex; gap: 6px; padding: 8px 12px 10px; border-bottom: 1px solid var(--rule-2); overflow-x: auto; flex: none; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 30%, transparent) transparent; }
+  .tabs::-webkit-scrollbar { height: 8px; }
+  .tabs::-webkit-scrollbar-thumb { border-width: 2px; }
+  .tabs button { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid var(--rule-2); border-radius: var(--radius); background: var(--paper); color: var(--ink-2); font-size: 13.5px; transition: border-color 0.15s, background 0.15s, color 0.15s; }
+  .tabs button:hover { color: var(--ink); border-color: var(--ink-3); }
+  .tabs button.on { color: var(--ink); border-color: var(--accent); background: var(--accent-tint); font-weight: 600; }
+  .tabs button.done { border-color: color-mix(in srgb, var(--go) 55%, var(--rule-2)); }
+  .tabs button.done.on { border-color: var(--accent); }
+  .tn { display: inline-grid; place-items: center; min-width: 14px; font-size: 11px; color: var(--ink-3); font-weight: 700; }
   .tabs button.done .tn { color: var(--go); }
+  .ind { position: absolute; left: 0; bottom: 4px; height: 3px; border-radius: 2px; background: var(--accent); transition: transform 0.22s ease, width 0.22s ease; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { .ind, .tabs button { transition: none; } }
 
-  .list { flex: 1; overflow: auto; padding-bottom: 40vh; }
-  .sec { content-visibility: auto; contain-intrinsic-size: auto 600px; }
-  .sechead { display: flex; align-items: flex-end; gap: 12px; padding: 22px 18px 10px; border-bottom: 1.5px solid var(--ink); position: sticky; top: 0; background: var(--sheet); z-index: 2; }
-  .sl { flex: 1; min-width: 0; }
+  .list { flex: 1; overflow: auto; padding-bottom: 40vh; border-top: 2px solid transparent; }
+  .list.kside { border-top-color: var(--accent); }
+  .sec { content-visibility: auto; contain-intrinsic-size: auto 600px; border-left: 4px solid transparent; transition: border-color 0.2s; }
+  .sec.done { border-left-color: var(--go); }
+  .sechead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr); align-items: end; gap: 12px; padding: 20px 18px 10px; border-bottom: 1.5px solid var(--ink); position: sticky; top: 0; background: var(--sheet); z-index: 2; }
+  .sechead::before { content: ''; }
+  .sl { min-width: 0; text-align: center; display: flex; flex-direction: column; align-items: center; }
+  .sectools, .secprog { justify-self: end; }
   .sechead h2 { font-size: 20px; }
-  .sectitle { font-family: var(--font-display); font-size: 20px; font-weight: 600; width: 100%; border: 1px solid transparent; background: none; padding: 0 6px; margin-left: -7px; border-radius: 4px; }
+  .sectitle { font-family: var(--font-display); font-size: 20px; font-weight: 600; width: min(420px, 100%); text-align: center; border: 1px solid transparent; background: none; padding: 0 6px; border-radius: 4px; }
   .sectitle:hover { border-color: var(--rule-2); }
   .sectitle:focus { outline: none; border-color: var(--accent); }
   .secprog { font-size: 13px; color: var(--ink-2); font-weight: 600; }
   .secprog.full { color: var(--go); }
   .sectools { display: flex; align-items: center; gap: 2px; }
   .signopt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); margin-right: 8px; }
-  .adds { display: flex; gap: 4px; padding: 8px 10px 4px; }
+  .adds { display: flex; gap: 4px; padding: 4px 14px 10px; }
   .add { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 0; background: none; color: var(--ink-2); font-size: 13.5px; border-radius: var(--radius); }
   .add:hover { background: var(--hover-2); color: var(--ink); }
   .add.bottom { margin: 18px 10px; border: 1px dashed var(--rule-2); }
@@ -421,6 +545,11 @@
   .empty h2 { font-size: 20px; margin-bottom: 8px; }
   .empty p { color: var(--ink-2); margin: 0 0 20px; }
   .empty .row { display: flex; gap: 8px; justify-content: center; }
+  .pickbar { display: flex; align-items: center; gap: 10px; padding: 9px 14px; background: var(--accent); color: #fff; font-size: 13.5px; flex: none; }
+  .pickbar .btn { background: rgba(255, 255, 255, 0.95); color: #222; border-color: transparent; }
+  .pickbar .btn.ghost { background: transparent; color: #fff; }
+  .pickbar .sp { flex: 1; }
+  .list.picking :global([data-row]) { cursor: copy; }
   .bulk { display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--accent-tint); border-bottom: 1px solid var(--rule); font-size: 13.5px; flex-wrap: wrap; }
   .bulk .sp { flex: 1; }
   .bulk select { appearance: auto; }

@@ -43,7 +43,7 @@
 
   function key(e: KeyboardEvent) {
     if (more && e.key === 'Escape') { more = null; return; }
-    if (app.ask || app.importOpen || app.settingsOpen || app.backupsFor || (e.target as HTMLElement).closest('input,textarea,select')) return;
+    if (app.ask || app.importOpen || app.settingsOpen || app.backupsFor || app.keysOpen || app.peopleOpen || app.logFor || (e.target as HTMLElement).closest('input,textarea,select')) return;
     const list = rows;
     const i = list.findIndex((s) => s.id === app.homeSel);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -125,12 +125,13 @@
     </div>
 
     <div class="foot">
+      <button class="nav quiet" onclick={() => app.createDemo()}><Icon name="book" />Add the demo checklist</button>
       <button class="nav quiet" onclick={() => api.openSaves()}><Icon name="folder" />Open save folder</button>
       <div class="me">
         <button class="who" onclick={() => app.changeWho()} title="Change who is working">
           <span class="av" aria-hidden="true">{(app.who || '?').trim().charAt(0).toUpperCase()}</span><span class="wn">{app.who || 'Set your name'}</span>
         </button>
-        <button class="gear" onclick={() => (app.settingsOpen = true)} title="Settings" aria-label="Settings"><Icon name="gear" size={19} /></button>
+        <button class="gear" onclick={() => (app.settingsOpen = true)} title="Settings" aria-label="Settings"><Icon name="gear" size={24} stroke={1.75} /></button>
       </div>
       <span class="ver">Rebuild preview 0.3</span>
     </div>
@@ -155,7 +156,6 @@
           <button class="btn accent big" onclick={() => app.createNew()}><Icon name="plus" size={17} />New checklist</button>
           <button class="btn big" onclick={() => (app.importOpen = true)}><Icon name="import" size={17} />Import from text</button>
           <button class="btn big" onclick={importFile}><Icon name="file" size={17} />Import a file…</button>
-          <button class="btn big ghost" onclick={() => app.createDemo()}><Icon name="book" size={17} />View demo</button>
         </div>
         <div class="bar2">
           <label class="find">
@@ -178,7 +178,7 @@
       {#if app.list.length === 0}
         <div class="empty">
           <h2>No checklists yet</h2>
-          <p>Start one from scratch, or paste an outline written by hand or by an AI chatbot. You can also drop .btb files on this window. Or open the demo, an engine build with pictures and a manual, to look around.</p>
+          <p>Start one from scratch, or paste an outline written by hand or by an AI chatbot. You can also drop .btb files on this window. Or use "Add the demo checklist" on the left: an engine build with pictures and a manual, to look around.</p>
         </div>
       {:else}
         <div class="table" role="listbox" aria-label="Checklists" aria-multiselectable="true">
@@ -221,6 +221,7 @@
                       </label>
                       <hr />
                       <button role="menuitem" onclick={() => act(() => app.exportFile(s))}><Icon name="share" size={15} />Export a copy…</button>
+                      <button role="menuitem" onclick={() => act(() => (app.logFor = { id: s.id, name: s.name }))}><Icon name="log" size={15} />Activity log</button>
                       <button role="menuitem" onclick={() => act(() => (app.backupsFor = s))}><Icon name="history" size={15} />Backups</button>
                       <hr />
                       <button role="menuitem" class="del" onclick={() => act(() => app.deleteFile([s]))}><Icon name="trash" size={15} />Delete <kbd>Del</kbd></button>
@@ -253,7 +254,7 @@
 </div>
 
 {#if drag}
-  <div class="ghost" style:left="{drag.x + 14}px" style:top="{drag.y + 10}px">
+  <div class="dragghost" style:left="{drag.x + 14}px" style:top="{drag.y + 10}px">
     <Icon name={drag.folder ? 'folder' : 'file'} size={15} />{drag.label}
     {#if drag.over}<span class="to">→ {drag.over === 'root' ? 'no folder' : app.folderPath(drag.over).at(-1)?.name}</span>{/if}
   </div>
@@ -288,7 +289,7 @@
   .who:hover { background: var(--bar-2); }
   .av { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--bar-accent); color: var(--bar); display: grid; place-items: center; font-size: 12.5px; font-weight: 700; }
   .wn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .gear { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; color: var(--bar-ink-2); }
+  .gear { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; color: var(--bar-ink-2); }
   .gear:hover { background: var(--bar-2); color: var(--bar-ink); }
   .ver { font-size: 11.5px; color: var(--bar-ink-2); padding: 8px 10px 0; opacity: 0.8; }
 
@@ -338,10 +339,10 @@
   .empty p { color: var(--ink-2); margin: 0; }
   .multi { position: sticky; bottom: 18px; margin: -60px auto 0; width: max-content; max-width: calc(100% - 40px); display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 16px; background: var(--sheet); border: 1px solid var(--rule-2); border-radius: 10px; box-shadow: 0 12px 34px var(--shadow); }
   .movesel { appearance: auto; padding-right: 6px; }
-  .ghost {
+  .dragghost {
     position: fixed; z-index: 120; pointer-events: none; display: flex; align-items: center; gap: 6px;
     background: var(--bar); color: var(--bar-ink); padding: 6px 10px; border-radius: var(--radius); font-size: 13px;
     box-shadow: 0 6px 20px var(--shadow); max-width: 320px; white-space: nowrap;
   }
-  .ghost .to { color: var(--bar-accent); }
+  .dragghost .to { color: var(--bar-accent); }
 </style>

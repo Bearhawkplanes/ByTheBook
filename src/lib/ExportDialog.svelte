@@ -1,24 +1,18 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import { app, type PrintOpts } from './app.svelte';
   import { progress } from './model';
   import Icon from './Icon.svelte';
 
   const started = progress(app.doc!).done > 0 || JSON.stringify(app.doc).includes('"done":true');
   const saved = JSON.parse(localStorage.getItem('btb.print') ?? '{}');
-  let o = $state<PrintOpts>({ progress: started, details: true, notes: true, pictures: false, photos: false, ...saved });
+  let o = $state<PrintOpts>({ progress: started, details: true, notes: true, pictures: false, photos: false, paper: 'letter', ...saved });
 
-  async function print() {
-    localStorage.setItem('btb.print', JSON.stringify({ details: o.details, notes: o.notes, pictures: o.pictures, photos: o.photos }));
+  function remember() {
+    localStorage.setItem('btb.print', JSON.stringify({ details: o.details, notes: o.notes, pictures: o.pictures, photos: o.photos, paper: o.paper }));
     app.exportOpen = false;
-    app.printing = { ...o };
-    await tick();
-    // Pictures must be loaded before the print window takes its snapshot.
-    const imgs = [...document.querySelectorAll<HTMLImageElement>('.print-root img')];
-    await Promise.all(imgs.map((i) => i.decode().catch(() => {})));
-    window.print();
-    app.printing = null;
   }
+  function print() { remember(); app.print({ ...o }); }
+  function savePdf() { remember(); app.savePdf({ ...o }); }
   function key(e: KeyboardEvent) { if (e.key === 'Escape' && !app.ask) { e.preventDefault(); app.exportOpen = false; } }
 </script>
 
@@ -42,8 +36,14 @@
         <label><input type="checkbox" checked={app.doc!.mech} onchange={(e) => { app.doc!.mech = e.currentTarget.checked; app.touch(); }} />
           <span><b>Mechanical wording</b><br /><span class="muted">Project, serial no., technician and inspector boxes on the first page, and “inspector” on sign-offs. Saved with this checklist.</span></span></label>
       </div>
-      <p class="muted tip">To make a PDF file, pick “Microsoft Print to PDF” or “Save as PDF” as the printer.</p>
-      <button class="btn primary" onclick={print}><Icon name="print" size={16} />Print…</button>
+      <div class="paper"><b>Paper</b>
+        <div class="seg"><button class:on={o.paper !== 'A4'} onclick={() => (o.paper = 'letter')}>Letter</button><button class:on={o.paper === 'A4'} onclick={() => (o.paper = 'A4')}>A4</button></div>
+      </div>
+      <p class="muted tip">The first page is a cover with the summary, and each section starts on a new page.</p>
+      <div class="go">
+        <button class="btn primary" onclick={savePdf}><Icon name="share" size={16} />Save as PDF…</button>
+        <button class="btn" onclick={print}><Icon name="print" size={16} />Print…</button>
+      </div>
     </section>
 
     <section>
@@ -68,12 +68,18 @@
   section { padding-top: 16px; }
   section + section { margin-top: 18px; border-top: 1px solid var(--rule); }
   h3 { font-size: 15px; display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .paper { display: flex; align-items: center; gap: 12px; margin: 4px 0 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--rule-2); border-radius: var(--radius); overflow: hidden; }
+  .seg button { border: 0; background: none; padding: 5px 14px; color: var(--ink-2); font-size: 13px; }
+  .seg button + button { border-left: 1px solid var(--rule-2); }
+  .seg button.on { background: var(--primary-bg); color: var(--primary-ink); }
   .opts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
   .opts label { display: flex; gap: 10px; align-items: flex-start; }
   .opts input { margin-top: 4px; }
   .opts .muted { font-size: 13px; }
   .off { opacity: 0.5; }
   .tip { font-size: 13px; margin: 0 0 12px; }
+  .go { display: flex; gap: 8px; }
   p { margin: 0 0 10px; font-size: 13.5px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .choice { text-align: left; background: var(--paper); border: 1px solid var(--rule-2); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; color: var(--ink); }

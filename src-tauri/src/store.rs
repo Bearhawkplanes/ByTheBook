@@ -174,8 +174,10 @@ pub fn mime_of(path: &Path) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("avif") => "image/avif",
         Some("pdf") => "application/pdf",
-        Some("mp4") => "video/mp4",
-        Some("webm") => "video/webm",
+        // MOV and M4V from phones and cameras are mostly the same as MP4 inside; MKV often plays as WebM.
+        Some("mp4" | "m4v" | "mov") => "video/mp4",
+        Some("webm" | "mkv") => "video/webm",
+        Some("ogv") => "video/ogg",
         _ => "application/octet-stream",
     }
 }
@@ -376,6 +378,29 @@ impl Store {
             o.conn
                 .query_row("SELECT mime,data FROM media WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
                 .map_err(err)
+        })
+    }
+
+    /// A piece of a media record (videos are read a piece at a time while they play):
+    /// its type, its whole size, and bytes `start..=end` (at most 4 MB).
+    pub fn media_range(&self, id: &str, start: u64, end: Option<u64>) -> Res<(String, u64, Vec<u8>)> {
+        const MOST: u64 = 4 << 20;
+        self.with_open(|o| {
+            let (rowid, mime, size): (i64, String, i64) = o
+                .conn
+                .query_row("SELECT rowid,mime,length(data) FROM media WHERE id=?1", [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .map_err(err)?;
+            let total = size as u64;
+            if total == 0 || start >= total {
+                return Ok((mime, total, vec![]));
+            }
+            let end = end.unwrap_or(total - 1).min(total - 1).min(start + MOST - 1);
+            let blob = o.conn.blob_open(rusqlite::MAIN_DB, "media", "data", rowid, true).map_err(err)?;
+            let mut buf = vec![0u8; (end - start + 1) as usize];
+            blob.read_at_exact(&mut buf, start as usize).map_err(err)?;
+            Ok((mime, total, buf))
         })
     }
 
@@ -708,6 +733,21 @@ mod tests {
         s.close(None).unwrap();
         let o3 = s.open("Gearbox").unwrap();
         assert_eq!(o3.media.len(), 0, "close(keep=[]) removed unused media");
+    }
+
+    #[test]
+    fn media_is_read_in_pieces() {
+        let (_d, s) = store();
+        let a = s.create("{}", &prog("Video", 0), None).unwrap();
+        s.open(&a.id).unwrap();
+        let data: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
+        let m = s.add_media("v.mp4", "video/mp4", &data).unwrap();
+        let (mime, total, part) = s.media_range(&m.id, 100, Some(199)).unwrap();
+        assert_eq!((mime.as_str(), total), ("video/mp4", 10_000));
+        assert_eq!(part, data[100..200].to_vec());
+        let (_, _, rest) = s.media_range(&m.id, 9_990, None).unwrap();
+        assert_eq!(rest, data[9_990..].to_vec());
+        assert!(s.media_range(&m.id, 20_000, None).unwrap().2.is_empty());
     }
 
     #[test]

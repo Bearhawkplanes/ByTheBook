@@ -1,4 +1,5 @@
-// The PDF screen, opened in a pretend browser with a pretend 9-page manual: naming pages, searching and linking pages to steps.
+// The PDF screen, opened in a pretend browser with a pretend 9-page manual:
+// naming pages, searching, and adding pages to steps.
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { mount, tick, flushSync } from 'svelte';
 
@@ -31,6 +32,7 @@ import PdfScreen from './PdfScreen.svelte';
 
 beforeAll(() => {
   (globalThis as any).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  (globalThis as any).IntersectionObserver ??= class { observe() {} unobserve() {} disconnect() {} };
   Element.prototype.scrollIntoView ??= () => {};
   Element.prototype.scrollTo ??= () => {};
   (HTMLCanvasElement.prototype as any).getContext = () => ({ drawImage() {} });
@@ -58,7 +60,6 @@ describe('PDF screen', () => {
   // The app keeps its own live copy: read the results from there.
   const d = () => app.doc!;
   const A = () => d().sections[0].items[0];
-  const B = () => d().sections[0].items[1];
 
   beforeAll(async () => {
     app.doc = start;
@@ -88,50 +89,39 @@ describe('PDF screen', () => {
     expect(row(8).textContent).toContain('Torque table');
   });
 
-  it('links pages to steps, one after another', async () => {
-    btn('Start at the first step').click();
-    await settle();
-    expect(app.sel).toBe(A().id);
+  it('adds a page to a step: Add to step, then click the step', async () => {
+    app.pdfBig = true;
     row(3).click();
     await settle();
-    btn('Link page 3').click();
+    const head = document.querySelector('[data-page="3"]')!;
+    (head.querySelector('.btn.accent') as HTMLElement).click();
     await settle();
+    expect(app.pickPage).toEqual({ pdf: 'm1', page: 3 });
+    expect(app.pdfBig).toBe(false);
+    app.rowClick(A().id, new MouseEvent('click'));
     expect(A().page).toBe('3');
     expect(A().pdf).toBe('m1');
-    expect(app.sel).toBe(A().steps[0].id); // went on to the next step, page stayed
-    expect(document.querySelector('.pg')).toHaveProperty('value', '3');
+    expect(app.pickPage).toBeNull();
+    expect(app.sel).toBe(A().id);
+    expect(app.tab).toBe('pdf');
 
-    row(4).click();
+    // A second page: the step keeps both.
+    app.pdfBig = true;
     await settle();
-    press('l');
+    press('ArrowRight'); press('ArrowRight');
     await settle();
-    expect(A().steps[0].page).toBe('4');
-    expect(app.sel).toBe(A().steps[1].id);
-
-    // Stretch the main item over pages 3-5.
-    app.sel = A().id;
-    row(5).click();
+    press('a');
     await settle();
-    btn('Add page 5').click();
+    app.rowClick(A().id, new MouseEvent('click'));
+    expect(A().page).toBe('3, 5');
     await settle();
-    expect(A().page).toBe('3-5');
-
-    row(4).click();
-    await settle();
-    const here = [...document.querySelectorAll('.here .chip')].map((c) => c.textContent);
-    expect(here).toEqual(['Fit the crank', 'Main bearings']);
-    expect(row(4).querySelector('.ln')?.textContent).toBe('2');
+    expect(row(5).querySelector('.ln')?.textContent).toBe('1');
+    expect([...document.querySelector('[data-page="3"]')!.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['Fit the crank']);
   });
 
-  it('jumps to a step\'s page when stepping to it', async () => {
-    app.sel = B().id;
-    press('[');
-    await settle();
-    expect(app.sel).toBe(A().steps[1].id);
-    press('[');
-    await settle();
-    expect(app.sel).toBe(A().steps[0].id);
-    expect(document.querySelector('.pg')).toHaveProperty('value', '4');
+  it('removes a page from a step', () => {
+    app.removePageFrom(A().id, 3);
+    expect(A().page).toBe('5');
   });
 
   it('searches page numbers, page names and words', async () => {
@@ -150,14 +140,45 @@ describe('PDF screen', () => {
     expect(document.querySelector('.pg')).toHaveProperty('value', '8');
   });
 
-  it('does not link while not editing', async () => {
-    app.editing = false;
+
+  it('steps through each match, one word at a time', async () => {
+    type(document.querySelector('.find input') as HTMLInputElement, 'bolts');
+    await wait(300);
     await settle();
-    const before = B().page;
-    app.sel = B().id;
-    press('l');
+    expect(document.querySelector('.hits')?.textContent).toContain('– of 9');
+    const box = document.querySelector('.find input') as HTMLInputElement;
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
-    expect(B().page).toBe(before);
-    expect(btn('Edit to link pages')).toBeTruthy();
+    expect(document.querySelector('.hits')?.textContent).toContain('2 of 9');
+    expect(document.querySelector('.res.cur')?.textContent).toContain('p.2');
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+    await settle();
+    expect(document.querySelector('.hits')?.textContent).toContain('1 of 9');
+    type(box, '');
+    await wait(300);
+    await settle();
   });
+
+  it('adds your own chapters, which replace the PDF\'s, and colours a page row', async () => {
+    row(4).click();
+    await settle();
+    btn('Options').click();
+    await settle();
+    btn('Add chapter at page 4').click();
+    await settle();
+    app.ask!.resolve('cylinder head');
+    await settle();
+    expect(d().pdfs[0].ch).toEqual([{ p: 4, t: 'cylinder head' }]);
+    expect([...document.querySelectorAll('.grp .gt')].map((g) => g.textContent)).toEqual(['Chapter 1: Cylinder Head']);
+    // The PDF's own bookmarks now show as names on their pages.
+    expect(row(3).textContent).toContain('Teardown');
+    btn('Options').click();
+    await settle();
+    (document.querySelector('.cdot[aria-label="Red"]') as HTMLButtonElement).click();
+    await settle();
+    expect(d().pdfs[0].rc).toEqual([{ p: 4, c: '#e5484d' }]);
+    expect(row(4).classList.contains('colored')).toBe(true);
+  });
+
 });
