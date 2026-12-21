@@ -1,6 +1,6 @@
 <script lang="ts">
   // Every quantity and size in the checklist in one list: to print, or to save for Excel for ordering.
-  import { save } from '@tauri-apps/plugin-dialog';
+  import { save } from './pick';
   import { app } from './app.svelte';
   import { api } from './api';
   import { partRows, partsCsv } from './parts';

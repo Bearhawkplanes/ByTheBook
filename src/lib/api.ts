@@ -5,7 +5,7 @@ export type Summary = { id: string; name: string; done: number; total: number; u
 export type MediaInfo = { id: string; name: string; mime: string; size: number };
 export type Progress = { name: string; done: number; total: number; problems?: number; left?: number };
 export type LogEntry = { at: number; who: string; event: string; item: string; detail: string };
-export type Opened = { id: string; json: string; media: MediaInfo[] };
+export type Opened = { id: string; name?: string; json: string; media: MediaInfo[] };
 export type Hit = { id: string; name: string; item: string; num: string; path: string; field: string; text: string };
 export type Folder = { id: string; name: string; parent: string | null };
 /** `f` the folders, `m` checklist id > folder id. */
@@ -21,7 +21,8 @@ export const api = {
   save: (json: string, progress: Progress) => invoke<void>('save_checklist', { json, progress }),
   close: (keep?: string[]) => invoke<void>('close_checklist', { keep: keep ?? null }),
   rename: (id: string, name: string) => invoke<Summary>('rename_checklist', { id, name }),
-  duplicate: (id: string, name: string) => invoke<Summary>('duplicate_checklist', { id, name }),
+  /** `fresh`: the copy is for a new job, so it starts with an empty activity log. */
+  duplicate: (id: string, name: string, fresh = false) => invoke<Summary>('duplicate_checklist', { id, name, fresh }),
   remove: (id: string) => invoke<void>('delete_checklist', { id }),
 
   folders: () => invoke<Folders>('folders_get'),
@@ -55,7 +56,7 @@ export const api = {
     invoke<{ id: string; tid: string; name: string }>('add_photo_data', data, { headers: { 'x-name': encodeURIComponent(name) } }),
   addMediaData: (name: string, mime: string, data: Uint8Array) =>
     invoke<MediaInfo>('add_media_data', data, { headers: { 'x-name': encodeURIComponent(name), 'x-mime': mime } }),
-  writeFile: (dest: string, data: Uint8Array) => invoke<void>('write_file', { dest, data: Array.from(data) }),
+  writeFile: (dest: string, data: Uint8Array) => invoke<void>('write_file', data, { headers: { 'x-dest': encodeURIComponent(dest) } }),
   pdfText: (pdf: string) => invoke<string[]>('pdf_text_get', { pdf }),
   setPdfText: (pdf: string, pages: string[]) => invoke<void>('pdf_text_set', { pdf, pages }),
 

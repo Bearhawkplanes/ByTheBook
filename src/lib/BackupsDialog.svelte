@@ -27,7 +27,7 @@
     try {
       const r = await api.restore(b.path);
       app.backupsFor = null;
-      if (app.screen === 'checklist') await app.leave();
+      if (app.screen === 'checklist' && !(await app.leave())) { busy = false; return; }
       await app.refresh();
       app.homeSel = r.id;
       app.homePick = [r.id];

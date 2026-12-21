@@ -1,6 +1,6 @@
 // App state and every action that changes a checklist. Components read `app` and call its methods.
 import { tick } from 'svelte';
-import { open as pick } from '@tauri-apps/plugin-dialog';
+import { open as pick } from './pick';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { VIDEO_EXT, isVideoPath } from './video';
 import { docJsonSoft, undoJson } from './serial';
@@ -27,7 +27,7 @@ type Where = { sec: Section; si: number; item: Item; parent: Item | null; list: 
 const SAVE_DELAY = 1200;
 
 async function saveAs(name: string, filters: { name: string; extensions: string[] }[]): Promise<string | null> {
-  const { save } = await import('@tauri-apps/plugin-dialog');
+  const { save } = await import('./pick');
   return save({ defaultPath: name.replace(/[<>:"/\\|?*]/g, '_'), filters });
 }
 const UNDO_MAX = 100;
@@ -96,6 +96,8 @@ class AppState {
   toast = $state<{ text: string; n: number } | null>(null);
   savedAt = $state(0);
   dirty = false;
+  /** Why the last save failed; empty while saving works. */
+  saveError = $state('');
   private timer: ReturnType<typeof setTimeout> | undefined;
   private saving: Promise<void> = Promise.resolve();
 
@@ -108,8 +110,9 @@ class AppState {
     try { return await f(); } finally { if (this.busy === mine) this.busy = null; }
   }
 
+  private toastN = 0;
   say(text: string) {
-    const n = (this.toast?.n ?? 0) + 1;
+    const n = ++this.toastN;
     this.toast = { text, n };
     setTimeout(() => { if (this.toast?.n === n) this.toast = null; }, 3200);
   }
@@ -407,10 +410,11 @@ class AppState {
   }
 
   private async openNow(id: string, edit: boolean) {
-    await this.leave(false);
+    if (!(await this.leave(false))) return;
     try {
       const o = await api.open(id);
       const d = fixDoc(JSON.parse(o.json));
+      if (o.name) d.name = o.name; // a rename on the main menu changes only this one
       // Media records carry the type; refresh it from the file in case the JSON lacks it.
       const mime = new Map(o.media.map((m) => [m.id, m.mime]));
       const walk = (i: Item) => { i.media.forEach((m) => { m.mime = mime.get(m.id) ?? m.mime; }); i.steps.forEach(walk); };
@@ -434,16 +438,38 @@ class AppState {
     } catch (e) { this.fail(e); this.screen = 'home'; }
   }
 
-  async leave(toHome = true) {
+  /** Saves; if that fails, asks what to do. False: stay in the checklist. */
+  private async savedOrAsk(): Promise<boolean> {
+    for (;;) {
+      await this.flush();
+      if (this.dirty) await this.flush();
+      if (!this.dirty) return true;
+      const busy = this.busy;
+      this.busy = null;
+      const a = await this.choose('Your last changes are not saved',
+        `${this.saveError}\n\nIs the drive full, unplugged or write-protected? Fix that, then try again.`, 'Try again', 'Leave without saving', 'Stay here');
+      if (a === null) return false;
+      this.busy = busy;
+      if (a === 'alt') { this.dirty = false; return true; }
+    }
+  }
+
+  /** Saves and closes the open checklist. False when it stays open (it could not be saved). */
+  async leave(toHome = true): Promise<boolean> {
     if (this.doc) {
       const doc = this.doc;
+      // A box still being typed in hands over its text when it loses the focus.
+      if (typeof document !== 'undefined') (document.activeElement as HTMLElement | null)?.blur?.();
+      let go = true;
       const work = async () => {
-        await this.flush();
+        go = await this.savedOrAsk();
+        if (!go) return;
         try { await api.close(usedMedia(doc)); } catch (e) { console.error(e); }
       };
       // Only worth a loading screen when going back to the main menu (opening another has its own).
       if (toHome && !this.busy) await this.withBusy(`Closing ${doc.name}`, 'Saving and tidying up the file', work);
       else await work();
+      if (!go) return false;
       import('./pdf').then((m) => m.forget());
       this.uclear();
     }
@@ -454,6 +480,7 @@ class AppState {
     this.id = null;
     this.sel = null;
     if (toHome) { this.screen = 'home'; await this.refresh(); }
+    return true;
   }
 
   async renameFile(s: Summary) {
@@ -468,10 +495,10 @@ class AppState {
       freshJob ? 'A copy with every section, step, picture and PDF, and nothing checked off.' : undefined))?.trim();
     if (!name) return;
     try {
-      const c = await api.duplicate(s.id, name);
+      const c = await api.duplicate(s.id, name, freshJob);
       if (freshJob) {
         await this.open(c.id);
-        if (this.doc) {
+        if (this.doc && this.id === c.id) {
           this.doc.name = name;
           clearProgress(this.doc);
           this.log('new job', '', `Started from "${s.name}"`);
@@ -512,8 +539,8 @@ class AppState {
     // A change made meanwhile marks it dirty again and saves once more afterwards.
     this.saving = this.saving
       .then(async () => { const json = await docJsonSoft(doc); if (this.doc === doc) await api.save(json, progress(doc)); })
-      .then(() => { this.savedAt = Date.now(); })
-      .catch((e) => { this.dirty = true; this.fail(`Not saved: ${e}`); });
+      .then(() => { this.savedAt = Date.now(); this.saveError = ''; })
+      .catch((e) => { this.dirty = true; this.saveError = String(e); this.fail(`Not saved: ${e}`); });
     return this.saving;
   }
 
@@ -840,7 +867,7 @@ class AppState {
   }
   private restore(s: string) {
     const o = JSON.parse(s), d = this.doc!;
-    d.name = o.name; d.pdfs = o.pdfs; d.sections = o.sections;
+    d.name = o.name; d.pdfs = o.pdfs; d.videos = o.videos; d.sections = o.sections;
     this.sel = this.find(o.sel) ? o.sel : null;
     this.pend = null;
     this.touch();

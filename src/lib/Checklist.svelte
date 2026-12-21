@@ -157,7 +157,7 @@
 
   /** What each changeable shortcut does here (see keys.svelte.ts). */
   const run: Record<string, () => void> = {
-    save: () => { app.dirty = true; app.flush(); app.say('Saved.'); },
+    save: () => { app.dirty = true; app.flush().then(() => { if (!app.saveError) app.say('Saved.'); }); },
     undo: () => app.undo(),
     redo: () => app.redo(),
     redo2: () => app.redo(),
@@ -265,7 +265,7 @@
   function menu(run: () => void) { menuOpen = false; run(); }
 
   async function importSheet() {
-    const { open } = await import('@tauri-apps/plugin-dialog');
+    const { open } = await import('./pick');
     const f = await open({ filters: [{ name: 'Spreadsheets (Excel, CSV)', extensions: ['xlsx', 'xlsm', 'xls', 'ods', 'csv', 'tsv'] }] });
     if (typeof f === 'string') app.sheetFrom = f;
   }
@@ -365,7 +365,7 @@
         <span class="sep s-sec">·</span><span class="s-sec">{secsDone} of {doc.sections.length} sections</span>
         {#if prog.left}<span class="sep s-left">·</span><span class="s-left" title="Estimated time of the work not done yet">~{fmtEst(prog.left)} left</span>{/if}
         {#if prog.problems}<button class="probbtn" onclick={() => (app.problemsOpen = true)} title="{prog.problems} open problem{prog.problems > 1 ? 's' : ''}"><Icon name="flag" size={13} />{prog.problems}<span class="pw"> problem{prog.problems > 1 ? 's' : ''}</span></button>{/if}
-        <span class="saved" class:show={savedShow}>Saved</span>
+        {#if app.saveError}<span class="saved show notsaved" title={app.saveError}>Not saved</span>{:else}<span class="saved" class:show={savedShow}>Saved</span>{/if}
       </div>
     </div>
     <div class="right">
@@ -543,6 +543,7 @@
   .sep { opacity: 0.6; }
   .saved { margin-left: 8px; color: var(--bar-go); opacity: 0; transition: opacity 0.4s; }
   .saved.show { opacity: 1; transition: none; }
+  .saved.notsaved { background: #c62828; color: #fff; padding: 1px 8px; border-radius: 4px; font-weight: 600; }
   .right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
   .who { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 5px; border: 1px solid var(--bar-2); border-radius: 17px; background: none; color: var(--bar-ink); font-size: 13.5px; margin: 0 4px; }
   .who:hover { background: var(--bar-2); }

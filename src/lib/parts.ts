@@ -36,15 +36,24 @@ export function partRows(d: Doc, left = false, combine = false): PartRow[] {
       const sum = Math.round((a[0] + b[0]) * 1000) / 1000;
       had.qty = `${sum}${a[1] ? ` ${a[1]}` : ''}`;
     } else rest.push(r);
-    if (a && b) { had.where.push(...r.where); had.n++; had.done = had.done && r.done; if (!had.spec && r.spec) had.spec = r.spec; }
+    if (a && b) { had.where.push(...r.where); had.n++; had.done = had.done && r.done; if (r.spec && !had.spec.split('; ').includes(r.spec)) had.spec = had.spec ? `${had.spec}; ${r.spec}` : r.spec; }
   }
   return [...by.values(), ...rest];
 }
 
+/** One cell of a CSV file for Excel. Excel turns 3/8 or 1-8 into a date, drops the zeros of 0050 and works out
+ * anything starting with =, + or -; written as ="3/8" it shows the text as it is. */
+export function csvCell(v: string): string {
+  const t = v.trim();
+  const plain = /^-?(0|[1-9]\d{0,14})([.]\d*[1-9])?$/.test(t); // not 1.10, which Excel would show as 1.1
+  const month = /^(\d+[ -]?)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ -]?\d*$/i;
+  if (!plain && t.length < 200 && !/[\n\r]/.test(t) && (/^[=+\-@]/.test(t) || /^[\d.,:\/ -]+$/.test(t) || /^\d+e\d+$/i.test(t) || (month.test(t) && /\d/.test(t))) && t) v = `="${v.replace(/"/g, '""')}"`;
+  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
 /** The rows as a CSV file that opens in Excel. */
 export function partsCsv(rows: PartRow[]): string {
-  const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const lines = [['Part / line', 'Quantity', 'Size', 'Spec', 'Where', 'Done'],
     ...rows.map((r) => [r.text, r.qty, r.size, r.spec, r.where.join(' '), r.done ? 'yes' : ''])];
-  return '\ufeff' + lines.map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n';
+  return '\ufeff' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

@@ -40,10 +40,26 @@ export function drawMarks(ctx: CanvasRenderingContext2D, marks: Mark[], W: numbe
   ctx.restore();
 }
 
+/** A drawing file (SVG) as a picture: the browser only turns those into pixels through an <img>. */
+async function drawn(blob: Blob): Promise<ImageBitmap> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const i = new Image();
+    i.src = url;
+    await i.decode();
+    const w = i.naturalWidth || 800, h = i.naturalHeight || 600, k = Math.max(1, 1600 / Math.max(w, h)); // sharp enough to print
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * k);
+    c.height = Math.round(h * k);
+    c.getContext('2d')!.drawImage(i, 0, 0, c.width, c.height);
+    return await createImageBitmap(c);
+  } finally { URL.revokeObjectURL(url); }
+}
+
 /** The picture with its drawings, as a PNG. */
 export async function withMarks(m: Media): Promise<Blob> {
   const blob = await (await fetch(mediaUrl(m.id))).blob();
-  const bmp = await createImageBitmap(blob);
+  const bmp = await createImageBitmap(blob).catch(() => drawn(blob));
   const c = document.createElement('canvas');
   c.width = bmp.width;
   c.height = bmp.height;

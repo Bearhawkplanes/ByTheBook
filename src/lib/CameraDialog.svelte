@@ -1,6 +1,7 @@
 <script lang="ts">
   // Taking photos with a webcam (or a tablet's camera) straight into the checklist.
   // Space or the round button takes a photo; several can be taken, then "Add".
+  import { untrack } from 'svelte';
   import { app } from './app.svelte';
   import Icon from './Icon.svelte';
 
@@ -35,7 +36,8 @@
     }
   }
   function stop() { stream?.getTracks().forEach((t) => t.stop()); stream = null; }
-  $effect(() => { if (video) start(); return stop; });
+  // Not tracked: start() sets `cam` itself, which would start the camera a second time and lose a photo taken just then.
+  $effect(() => { if (video) untrack(start); return stop; });
   $effect(() => () => shots.forEach((s) => URL.revokeObjectURL(s.url)));
 
   function pickCam(id: string) { cam = id; localStorage.setItem('btb.cam', id); start(); }

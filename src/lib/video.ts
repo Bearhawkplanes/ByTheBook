@@ -102,10 +102,23 @@ export async function cutClip(video: HTMLVideoElement, t0: number, t1: number, q
   for (const o of outs) o.rec.start(500);
   await video.play();
   await new Promise<void>((ok) => {
+    let over = false;
+    const end = () => {
+      if (over) return;
+      over = true;
+      clearInterval(watch);
+      video.removeEventListener('ended', end);
+      video.pause();
+      ok();
+    };
+    // A clip that runs to the end of the video gets no more frames after the last one, so `tick` alone would wait forever.
+    video.addEventListener('ended', end);
+    const watch = setInterval(() => { if (stop.now || video.ended) end(); }, 200);
     const tick = () => {
+      if (over) return;
       draw();
       onTime(video.currentTime - t0);
-      if (video.currentTime >= t1 || video.ended || stop.now) { video.pause(); ok(); return; }
+      if (video.currentTime >= t1 || video.ended || stop.now) { end(); return; }
       if ('requestVideoFrameCallback' in video) (video as any).requestVideoFrameCallback(tick);
       else requestAnimationFrame(tick);
     };

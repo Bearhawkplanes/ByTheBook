@@ -2,7 +2,7 @@
   // The video player (top bar > Video): the checklist's videos, a player with a time bar, and clips:
   // Select Timestamps, then Assign to… puts that part on a step, copied in ("Install selection") or played
   // straight from the video ("Call to timestamps").
-  import { open as pickFiles } from '@tauri-apps/plugin-dialog';
+  import { open as pickFiles } from './pick';
   import { app } from './app.svelte';
   import { api } from './api';
   import { uid, type Item, type Video } from './model';
@@ -21,7 +21,8 @@
   let selecting = $state(false);
   let a = $state(0), b = $state(0);
   let playSel = false;
-  $effect(() => { void curId; time = 0; dur = 0; selecting = false; broken = ''; });
+  let finding = false; // reading to the end to learn the length
+  $effect(() => { void curId; finding = false; time = 0; dur = 0; selecting = false; broken = ''; });
 
   const pct = (t: number) => (dur ? Math.max(0, Math.min(100, (t / dur) * 100)) : 0);
   const close = () => { el?.pause(); app.videoOpen = false; };
@@ -82,6 +83,16 @@
     if (!el) return;
     if (el.paused) el.play().catch((e) => app.fail(e)); else el.pause();
   }
+  /** Some videos (recorded in a browser) do not say how long they are until they are read to the end. */
+  function gotLength() {
+    if (!el) return;
+    if (Number.isFinite(el.duration)) measured(el.duration);
+    else if (el.duration === Infinity && !finding) { finding = true; el.currentTime = 1e9; } // NaN: nothing loaded yet
+  }
+  function measured(d: number) {
+    dur = d;
+    if (finding) { finding = false; el!.currentTime = 0; }
+  }
   function seek(t: number) {
     if (!el || !dur) return;
     el.currentTime = Math.max(0, Math.min(dur, t));
@@ -89,6 +100,7 @@
   }
   function onTime() {
     if (!el) return;
+    if (finding) { if (!el.seeking) measured(Number.isFinite(el.duration) ? el.duration : el.currentTime); return; }
     time = el.currentTime;
     if (playSel && time >= b) { el.pause(); playSel = false; }
   }
@@ -259,7 +271,7 @@
           <!-- svelte-ignore a11y_media_has_caption -->
           {#key cur.id}
             <video bind:this={el} src={videoUrl(cur)} preload="auto" playsinline bind:paused bind:playbackRate={rate}
-              onloadedmetadata={() => { dur = el?.duration ?? 0; }} ontimeupdate={onTime} onclick={toggle}
+              onloadedmetadata={gotLength} ondurationchange={gotLength} ontimeupdate={onTime} onclick={toggle}
               onerror={() => (broken = cur?.path ? 'This video cannot be played. It may have been moved or renamed, or it is a kind this player cannot read (convert it to MP4).' : 'This video cannot be played: it is a kind this player cannot read. Convert it to MP4 and add it again.')}></video>
           {/key}
           {#if broken}<div class="broken"><Icon name="video" size={26} /><p>{broken}</p></div>{/if}

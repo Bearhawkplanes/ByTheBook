@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { open as pick } from '@tauri-apps/plugin-dialog';
+  import { open as pick } from './pick';
   import { app } from './app.svelte';
   import { api, type Summary, type Folder, type Hit } from './api';
   import { fmtDate, fmtEst } from './model';

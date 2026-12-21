@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from './app.svelte';
-  import { open as pick } from '@tauri-apps/plugin-dialog';
+  import { open as pick } from './pick';
   import { api, type SavesInfo } from './api';
   import { theme, COLORS, DEFAULTS, type Scheme, type Mode } from './theme.svelte';
   import Icon from './Icon.svelte';
@@ -57,7 +57,7 @@
       'Copy them over', 'Just switch');
     if (!ans) return;
     try {
-      if (app.doc) await app.leave(true);
+      if (app.doc && !(await app.leave(true))) return;
       saves = await api.setSaves(path, ans === 'ok');
       app.folder = null;
       await app.refresh();

@@ -31,10 +31,13 @@
 
   onMount(() => {
     app.refresh();
-    // Stress run (only when the app was started for one).
-    invoke<boolean>('stress_info').then((on) => { if (on) import('$lib/stress').then((m) => m.stressRun()); }).catch(() => {});
+    // Stress or save test run (only when the app was started for one).
+    invoke<string | null>('stress_info').then((run) => {
+      if (run === 'save') import('$lib/savetest').then((m) => m.saveTest());
+      else if (run) import('$lib/stress').then((m) => m.stressRun());
+    }).catch(() => {});
     // Save before the window closes.
-    const un = getCurrentWindow().onCloseRequested(async () => { await app.leave(false); });
+    const un = getCurrentWindow().onCloseRequested(async (e) => { if (!(await app.leave(false))) e.preventDefault(); });
     const save = setInterval(() => app.flush(), 60_000);
     if (app.zoom !== 1) app.setZoom(app.zoom);
     if (app.shop) app.setShop(true);

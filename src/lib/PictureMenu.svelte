@@ -1,6 +1,6 @@
 <script lang="ts">
   // Right-click menu for any picture tagged with data-media (pictures, work photos).
-  import { save } from '@tauri-apps/plugin-dialog';
+  import { save } from './pick';
   import { app } from './app.svelte';
   import { api, mediaUrl } from './api';
   import Icon from './Icon.svelte';

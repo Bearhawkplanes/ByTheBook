@@ -104,6 +104,13 @@ Checklists are saved in `Documents/ByTheBook/Checklists` (`BTB_SAVES` overrides 
 `BTB_WINDOW_AT=x,y` opens the window at a screen position (testing on a second monitor).
 Tests: `npm test` (screen logic) and `cd src-tauri && cargo test` (files, folders, backups, export). `npm run check` checks the types.
 
+## Save and export test (Dec 21, 2026)
+
+`src/lib/savetest.ts` makes checklists inside the real app, uses every way of saving, exporting and importing, closes and
+opens them again and compares. To run it: a folder with `in` (test files), `out` and `saves`, then start the app with
+`BTB_RUN=save`, `BTB_SAVES=<folder>/saves` and `BTB_STRESS=<report file>`. Set `WEBVIEW2_USER_DATA_FOLDER` to a folder of
+its own too, or the test changes your own name, colours and zoom.
+
 ## Stress test (Dec 17, 2026)
 
 A 2 GB checklist: 60 sections, 3,600 main items, 28,800 steps, 1,200 pictures (some 4000×3000), work photos,

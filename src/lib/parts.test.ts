@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { partRows, partsCsv } from './parts';
+import { csvCell, partRows, partsCsv } from './parts';
+import { parseCsv } from './sheet';
 import { mkDoc, mkItem, mkSection, progress, estOf } from './model';
 
 function doc() {
@@ -28,6 +29,19 @@ describe('parts list', () => {
   it('saves a CSV that Excel opens', () => {
     const csv = partsCsv([{ text: 'Bolt, "hex"', qty: '2', size: '', spec: '', where: ['1.1'], done: false, n: 1 }]);
     expect(csv).toBe('﻿Part / line,Quantity,Size,Spec,Where,Done\r\n"Bolt, ""hex""",2,,,1.1,\r\n');
+  });
+});
+
+describe('cells for Excel', () => {
+  it('keeps what Excel would change', () => {
+    for (const v of ['3/8', '1-8', '0050', '1.10', '1:30', '=1+1', '+0.5 mm', '-3 AN', '@x', '1.2.3', 'Mar 5', '5-Dec', '12e4', '3, 7-9', '1/4']) {
+      expect(csvCell(v)).toBe(`"=""${v}"""`);
+      expect(parseCsv(`a,${csvCell(v)},b`)).toEqual([['a', v, 'b']]);
+    }
+  });
+  it('leaves the rest alone', () => {
+    for (const v of ['', '5', '-2', '0.25', '1.1', 'M8', 'AN3-5A', '52 mm', '1/4-20 bolt', 'Marker', 'March on the spot 5x']) expect(csvCell(v)).toBe(v);
+    expect(csvCell('3/8" bolt')).toBe('"3/8"" bolt"');
   });
 });
 

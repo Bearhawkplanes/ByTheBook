@@ -1,6 +1,6 @@
 [package]
 name = "bythebook"
-version = "2.0.0"
+version = "2.0.1"
 description = "ByTheBook: offline step-by-step shop checklists"
 authors = ["Bearhawkplanes"]
 edition = "2024"
@@ -24,6 +24,7 @@ trash = "5"
 dirs = "6"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 calamine = "0.40.0"
+encoding_rs = "0.8"
 
 # Saving a PDF straight from the window's web engine (WebView2), without the printer dialog.
 [target.'cfg(windows)'.dependencies]

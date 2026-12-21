@@ -70,5 +70,5 @@ export async function docJsonSoft(d: Doc, budget = 8): Promise<string> {
 
 /** What undo keeps: the parts of the checklist that building changes, plus the selection. */
 export function undoJson(d: Doc, sel: string | null): string {
-  return `{"name":${s(d.name)},"pdfs":${s(d.pdfs)},"sections":${list(d.sections, section)},"sel":${s(sel)}}`;
+  return `{"name":${s(d.name)},"pdfs":${s(d.pdfs)},"videos":${s(d.videos ?? [])},"sections":${list(d.sections, section)},"sel":${s(sel)}}`;
 }

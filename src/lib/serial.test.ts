@@ -37,6 +37,6 @@ describe('fast checklist text', () => {
   });
   it('undo text has the building parts and the selection', () => {
     const d = full();
-    expect(JSON.parse(undoJson(d, 'x'))).toEqual(JSON.parse(JSON.stringify({ name: d.name, pdfs: d.pdfs, sections: d.sections, sel: 'x' })));
+    expect(JSON.parse(undoJson(d, 'x'))).toEqual(JSON.parse(JSON.stringify({ name: d.name, pdfs: d.pdfs, videos: d.videos, sections: d.sections, sel: 'x' })));
   });
 });

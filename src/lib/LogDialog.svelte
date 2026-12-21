@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { save } from '@tauri-apps/plugin-dialog';
+  import { save } from './pick';
   import { app } from './app.svelte';
   import { api, type LogEntry } from './api';
+  import { csvCell } from './parts';
   import Icon from './Icon.svelte';
 
   let rows = $state<LogEntry[]>([]);
@@ -33,10 +34,9 @@
   async function saveCsv() {
     const dest = await save({ defaultPath: `${title.replace(/[<>:"/\\|?*]/g, '_')} - activity log.csv`, filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }] });
     if (!dest) return;
-    const cell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
     const iso = (ms: number) => { const d = new Date(ms); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
-    const lines = [['When', 'Who', 'What', 'Line', 'Details'], ...shown.map((r) => [iso(r.at), r.who, r.event, r.item, r.detail])];
-    const text = '﻿' + lines.map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n';
+    const lines = [['When', 'Who', 'What', 'Line', 'Details'], ...shown.map((r) => [iso(r.at), ...[r.who, r.event, r.item, r.detail].map(csvCell)])];
+    const text = '﻿' + lines.map((l) => l.join(',')).join('\r\n') + '\r\n';
     try { await api.writeFile(dest, new TextEncoder().encode(text)); app.say('Log saved.'); } catch (e) { app.fail(e); }
   }
   function key(e: KeyboardEvent) { if (e.key === 'Escape' && !app.ask) close(); }

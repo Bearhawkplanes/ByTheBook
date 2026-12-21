@@ -88,6 +88,8 @@ pub struct Progress {
 #[derive(Serialize, Debug)]
 pub struct Opened {
     pub id: String,
+    /// The checklist's name. Renaming on the main menu changes only this, not the name in `json`.
+    pub name: String,
     pub json: String,
     pub media: Vec<MediaInfo>,
 }
@@ -143,6 +145,11 @@ pub struct Store {
     dir: RwLock<PathBuf>,
     pub open: Mutex<Option<OpenFile>>,
     last_backup: Mutex<HashMap<String, i64>>,
+    /// Held while a backup reads a checklist, and while one is renamed or deleted: Windows refuses both
+    /// for a file somebody is reading, and two backups at once would write to the same place.
+    files: Mutex<()>,
+    /// Renamed this session, old id > new id: a backup asked for just before still finds its checklist.
+    moved: Mutex<HashMap<String, String>>,
 }
 
 fn schema(conn: &Connection) -> Res<()> {
@@ -165,6 +172,48 @@ fn open_rw(path: &Path) -> Res<Connection> {
     let conn = Connection::open(path).map_err(err)?;
     conn.busy_timeout(Duration::from_secs(60)).map_err(err)?;
     Ok(conn)
+}
+
+/// Puts everything into the one .btb file (no -wal or -shm next to it), so it can be copied or moved.
+/// Does nothing when the file is in use.
+fn settle(path: &Path) {
+    if !path.exists() {
+        return;
+    }
+    if let Ok(c) = Connection::open(path) {
+        let _ = c.busy_timeout(Duration::from_millis(200));
+        let _ = c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;");
+    }
+}
+
+/// Makes `dest` with `make`, which gets a name next to it to write to. Only a finished file takes the place
+/// of an older `dest`; when something goes wrong, the older one is still there and no half file is left.
+fn write_whole(dest: &Path, make: impl FnOnce(&Path) -> Res<()>) -> Res<()> {
+    let mut part = dest.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let _ = std::fs::remove_file(&part);
+    let r = make(&part).and_then(|_| std::fs::rename(&part, dest).map_err(err));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    r
+}
+
+/// Copies the checklists and the folder list to another save folder; files already there are left alone.
+pub fn copy_checklists(old: &Path, new: &Path) -> Res<()> {
+    for e in std::fs::read_dir(old).map_err(err)?.flatten() {
+        let (p, to) = (e.path(), new.join(e.file_name()));
+        let is_btb = p.extension().and_then(|x| x.to_str()) == Some(EXT);
+        if (is_btb || e.file_name() == FOLDERS) && !to.exists() {
+            if is_btb {
+                // After a power cut the newest changes can still be in the -wal file next to it.
+                settle(&p);
+            }
+            write_whole(&to, |part| std::fs::copy(&p, part).map(|_| ()).map_err(|e| format!("{}: {e}", p.display())))?;
+        }
+    }
+    Ok(())
 }
 
 fn open_ro(path: &Path) -> Res<Connection> {
@@ -217,6 +266,11 @@ pub fn safe_stem(name: &str) -> String {
         .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c })
         .collect();
     let s = s.trim().trim_end_matches('.').trim().to_string();
+    // Names Windows keeps for itself (older versions refuse them with an ending too).
+    let first = s.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let port = |p: &str| first.strip_prefix(p).is_some_and(|n| n.len() == 1 && n.chars().all(|c| c.is_ascii_digit()));
+    let taken = matches!(first.as_str(), "CON" | "PRN" | "AUX" | "NUL") || port("COM") || port("LPT");
+    let s = if taken { format!("_{s}") } else { s };
     if s.is_empty() { "Untitled".into() } else { s.chars().take(120).collect() }
 }
 
@@ -242,7 +296,7 @@ fn stamp(ms: i64) -> String {
 impl Store {
     pub fn new(dir: PathBuf) -> Res<Self> {
         std::fs::create_dir_all(&dir).map_err(err)?;
-        Ok(Store { dir: RwLock::new(dir), open: Mutex::new(None), last_backup: Mutex::new(HashMap::new()) })
+        Ok(Store { dir: RwLock::new(dir), open: Mutex::new(None), last_backup: Mutex::new(HashMap::new()), files: Mutex::new(()), moved: Mutex::new(HashMap::new()) })
     }
 
     pub fn dir(&self) -> PathBuf {
@@ -258,7 +312,7 @@ impl Store {
     }
 
     pub fn path_of(&self, id: &str) -> Res<PathBuf> {
-        if id.is_empty() || id.contains(['/', '\\']) || id.contains("..") {
+        if id.is_empty() || id.contains(['/', '\\', ':']) {
             return Err("Bad checklist id".into());
         }
         Ok(self.dir().join(format!("{id}.{EXT}")))
@@ -300,6 +354,13 @@ impl Store {
             let p = e.path();
             if p.extension().and_then(|x| x.to_str()) == Some(EXT) {
                 if let Ok(s) = self.summary_of(&p) {
+                    // Working files left next to a closed checklist (the app was stopped, or something was reading
+                    // the file as it closed): put everything into the one file, unless a backup is reading it now.
+                    if p.with_extension("btb-wal").exists() && self.open_id().as_deref() != Some(&s.id) {
+                        if let Ok(_files) = self.files.try_lock() {
+                            settle(&p);
+                        }
+                    }
                     out.push(s);
                 }
             }
@@ -416,8 +477,9 @@ impl Store {
         let _ = conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit=67108864;");
         let json: String = conn.query_row("SELECT json FROM doc WHERE id=1", [], |r| r.get(0)).map_err(err)?;
         let media = media_list(&conn)?;
+        let name = get_meta(&conn, "name").unwrap_or_else(|| id.to_string());
         *self.open.lock().unwrap() = Some(OpenFile { id: id.to_string(), conn, changed: false });
-        Ok(Opened { id: id.to_string(), json, media })
+        Ok(Opened { id: id.to_string(), name, json, media })
     }
 
     pub fn with_open<T>(&self, f: impl FnOnce(&mut OpenFile) -> Res<T>) -> Res<T> {
@@ -621,6 +683,7 @@ impl Store {
 
     /// Renames a checklist: the file, the name inside it, its folder entry and its backups.
     pub fn rename(&self, id: &str, name: &str) -> Res<Summary> {
+        let _files = self.files.lock().unwrap();
         let from = self.path_of(id)?;
         let is_open = self.open_id().as_deref() == Some(id);
         let new_id = if safe_stem(name) == id { id.to_string() } else { self.unique_id(name) };
@@ -634,10 +697,22 @@ impl Store {
         } else {
             let conn = open_rw(&from)?;
             set_meta(&conn, "name", name)?;
+            drop(conn);
+            settle(&from);
         }
         let to = self.path_of(&new_id)?;
         if to != from {
-            std::fs::rename(&from, &to).map_err(err)?;
+            if let Err(e) = std::fs::rename(&from, &to) {
+                if is_open {
+                    // Still the open checklist, under its old file name: later saves must keep working.
+                    *self.open.lock().unwrap() = Some(OpenFile { id: id.to_string(), conn: open_rw(&from)?, changed });
+                }
+                return Err(err(e));
+            }
+            let mut moved = self.moved.lock().unwrap();
+            moved.remove(&new_id);
+            moved.insert(id.to_string(), new_id.clone());
+            drop(moved);
             let bdir = self.dir().join(BACKUPS);
             if bdir.join(id).exists() && !bdir.join(&new_id).exists() {
                 let _ = std::fs::rename(bdir.join(id), bdir.join(&new_id));
@@ -656,21 +731,27 @@ impl Store {
     }
 
     /// A consistent copy of a checklist under a new name (works while it is open), in the same folder.
-    pub fn duplicate(&self, id: &str, name: &str) -> Res<Summary> {
+    /// Copies a checklist. `fresh` is for a new job: the copy starts with an empty activity log.
+    pub fn duplicate(&self, id: &str, name: &str, fresh: bool) -> Res<Summary> {
         let from = self.path_of(id)?;
         let new_id = self.unique_id(name);
         let to = self.path_of(&new_id)?;
-        open_ro(&from)?.execute("VACUUM INTO ?1", [to.to_string_lossy()]).map_err(err)?;
-        let c2 = open_rw(&to)?;
-        set_meta(&c2, "name", name)?;
-        set_meta(&c2, "updated", &now_ms().to_string())?;
-        drop(c2);
+        write_whole(&to, |part| {
+            open_ro(&from)?.execute("VACUUM INTO ?1", [part.to_string_lossy()]).map_err(err)?;
+            let c = open_rw(part)?;
+            set_meta(&c, "name", name)?;
+            if fresh {
+                c.execute("DELETE FROM log", []).map_err(err)?;
+            }
+            set_meta(&c, "updated", &now_ms().to_string())
+        })?;
         let folder = self.folders()?.m.get(id).cloned();
         self.file_into(&new_id, folder.as_deref())?;
         self.summary_of(&to)
     }
 
     pub fn delete(&self, id: &str) -> Res<()> {
+        let _files = self.files.lock().unwrap();
         let path = self.path_of(id)?;
         {
             let mut g = self.open.lock().unwrap();
@@ -692,15 +773,19 @@ impl Store {
     /// instead (a fresh copy with progress cleared) and keeps only the media in `keep`.
     /// `id` names a checklist that is not open (a plain copy from the main menu).
     pub fn export_copy(&self, id: Option<&str>, dest: &Path, json: Option<&str>, p: Option<&Progress>, keep: Option<&[String]>, clear_log: bool) -> Res<()> {
-        if dest.exists() {
-            std::fs::remove_file(dest).map_err(err)?;
-        }
         // Read through a connection of its own: with the open file in WAL mode this never makes saves wait.
         let src = match id {
             Some(id) => self.path_of(id)?,
             None => self.path_of(&self.open_id().ok_or("No checklist is open")?)?,
         };
-        open_ro(&src)?.execute("VACUUM INTO ?1", [dest.to_string_lossy()]).map_err(err)?;
+        if dest.canonicalize().ok().zip(src.canonicalize().ok()).is_some_and(|(a, b)| a == b) {
+            return Err("That is the checklist's own file. Pick another name or another folder for the copy.".into());
+        }
+        write_whole(dest, |part| Self::copy_into(&src, part, json, p, keep, clear_log))
+    }
+
+    fn copy_into(src: &Path, dest: &Path, json: Option<&str>, p: Option<&Progress>, keep: Option<&[String]>, clear_log: bool) -> Res<()> {
+        open_ro(src)?.execute("VACUUM INTO ?1", [dest.to_string_lossy()]).map_err(err)?;
         let c = open_rw(dest)?;
         if let Some(j) = json {
             c.execute("UPDATE doc SET json=?1 WHERE id=1", [j]).map_err(err)?;
@@ -743,13 +828,13 @@ impl Store {
         let name = name.unwrap_or_else(|| src.file_stem().and_then(|s| s.to_str()).unwrap_or("Imported").to_string());
         let id = self.unique_id(&name);
         let to = self.path_of(&id)?;
-        c.execute("VACUUM INTO ?1", [to.to_string_lossy()]).map_err(err)?;
-        drop(c);
-        let c2 = open_rw(&to)?;
-        schema(&c2)?;
-        set_meta(&c2, "name", &name)?;
-        set_meta(&c2, "updated", &now_ms().to_string())?;
-        drop(c2);
+        write_whole(&to, |part| {
+            c.execute("VACUUM INTO ?1", [part.to_string_lossy()]).map_err(err)?;
+            let c2 = open_rw(part)?;
+            schema(&c2)?;
+            set_meta(&c2, "name", &name)?;
+            set_meta(&c2, "updated", &now_ms().to_string())
+        })?;
         self.file_into(&id, folder)?;
         self.summary_of(&to)
     }
@@ -799,6 +884,32 @@ impl Store {
     /// Copies a checklist into Backups/<id>/ and keeps the newest few. Safe while it is open
     /// (SQLite copies a consistent state; saves wait for it).
     pub fn backup(&self, id: &str) -> Res<Backup> {
+        let _files = self.files.lock().unwrap();
+        let mut id = id.to_string();
+        while !self.path_of(&id)?.exists() {
+            let Some(new) = self.moved.lock().unwrap().remove(&id) else { break };
+            id = new;
+        }
+        let id = id.as_str();
+        let r = self.backup_now(id);
+        // The checklist may have been closed while this was reading it, leaving its -wal file behind.
+        if self.open_id().as_deref() != Some(id) {
+            if let Ok(p) = self.path_of(id) {
+                settle(&p);
+                // The main menu may have been reading it at that moment.
+                for _ in 0..5 {
+                    if !p.with_extension("btb-wal").exists() || self.open_id().as_deref() == Some(id) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                    settle(&p);
+                }
+            }
+        }
+        r
+    }
+
+    fn backup_now(&self, id: &str) -> Res<Backup> {
         let src = self.path_of(id)?;
         let dir = self.backup_dir(id);
         std::fs::create_dir_all(&dir).map_err(err)?;
@@ -925,7 +1036,7 @@ mod tests {
         assert_eq!(r.id, "Gearbox");
         assert_eq!(s.media(&m.id).unwrap().0, "image/png", "still open after rename");
 
-        let d = s.duplicate("Gearbox", "Gearbox job 2").unwrap();
+        let d = s.duplicate("Gearbox", "Gearbox job 2", false).unwrap();
         assert_eq!(d.name, "Gearbox job 2");
         s.close(Some(vec![])).unwrap();
         let o2 = s.open(&d.id).unwrap();
@@ -996,6 +1107,133 @@ mod tests {
     }
 
     #[test]
+    fn odd_names_get_a_file() {
+        let (_d, s) = store();
+        for n in ["Wait... what", "a..b", "...", "CON", "nul.txt", "com1", "Computer", "1.5 engine", "a:b", "Größe 日本"] {
+            let a = s.create("{}", &prog(n, 0), None).unwrap();
+            assert_eq!(s.open(&a.id).unwrap().name, n);
+            s.close(None).unwrap();
+        }
+        assert_eq!(safe_stem("CON"), "_CON");
+        assert_eq!(safe_stem("Computer"), "Computer");
+        assert_eq!(s.list().unwrap().len(), 10);
+    }
+
+    #[test]
+    fn a_copy_never_destroys_the_checklist_or_an_older_copy() {
+        let (d, s) = store();
+        let a = s.create(r#"{"n":1}"#, &prog("Job", 1), None).unwrap();
+        let own = d.path().join("Job.btb");
+        assert!(s.export_copy(Some(&a.id), &own, None, None, None, false).is_err());
+        s.open(&a.id).unwrap();
+        assert!(s.export_copy(None, &own, Some("{}"), None, Some(&[]), true).is_err());
+        s.close(None).unwrap();
+        assert_eq!(s.open(&a.id).unwrap().json, r#"{"n":1}"#);
+        s.close(None).unwrap();
+        // A copy that fails leaves the older one alone, and nothing half written.
+        let out = d.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        let old = out.join("Copy.btb");
+        std::fs::write(&old, b"older copy").unwrap();
+        assert!(s.export_copy(Some("missing"), &old, None, None, None, false).is_err());
+        assert_eq!(std::fs::read(&old).unwrap(), b"older copy");
+        s.export_copy(Some(&a.id), &old, None, None, None, false).unwrap();
+        assert_eq!(s.import_file(&old, None).unwrap().name, "Job");
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_new_job_starts_with_an_empty_log() {
+        let (_d, s) = store();
+        let a = s.create("{}", &prog("Job", 1), None).unwrap();
+        s.open(&a.id).unwrap();
+        s.log_add(&[LogEntry { at: 0, who: "P".into(), event: "checked".into(), item: "x".into(), detail: "".into() }]).unwrap();
+        s.close(None).unwrap();
+        let (copy, fresh) = (s.duplicate(&a.id, "Copy", false).unwrap(), s.duplicate(&a.id, "Fresh", true).unwrap());
+        assert_eq!(s.log_of(&copy.id).unwrap().len(), 1);
+        assert_eq!(s.log_of(&fresh.id).unwrap().len(), 0);
+        assert_eq!(s.open(&fresh.id).unwrap().name, "Fresh");
+    }
+
+    #[test]
+    fn backups_at_the_same_time_as_closing_renaming_and_deleting() {
+        let (d, s) = store();
+        let s = std::sync::Arc::new(s);
+        let mut id = s.create(r#"{"n":0}"#, &prog("Job", 0), None).unwrap().id;
+        s.open(&id).unwrap();
+        s.add_media("big", "image/jpeg", &vec![7u8; 20 << 20]).unwrap();
+        s.close(None).unwrap();
+        for k in 0..4 {
+            s.open(&id).unwrap();
+            s.save(&format!("{{\"n\":{k}}}"), &prog("Job", k)).unwrap();
+            let jobs: Vec<_> = (0..2)
+                .map(|_| { let (s, id) = (s.clone(), id.clone()); std::thread::spawn(move || s.backup(&id).map(|_| ())) })
+                .collect();
+            std::thread::sleep(Duration::from_millis(5));
+            s.close(None).unwrap();
+            for j in jobs { j.join().unwrap().unwrap(); }
+            assert!(!d.path().join(format!("{id}.btb-wal")).exists(), "one plain file after closing during a backup");
+            let (s2, i2) = (s.clone(), id.clone());
+            let j = std::thread::spawn(move || s2.backup(&i2));
+            std::thread::sleep(Duration::from_millis(5));
+            id = s.rename(&id, &format!("Job {k}")).unwrap().id;
+            j.join().unwrap().unwrap();
+        }
+        assert_eq!(s.open(&id).unwrap().json, r#"{"n":3}"#);
+    }
+
+    #[test]
+    fn renaming_right_after_closing_keeps_one_plain_file_and_its_backup() {
+        let (d, s) = store();
+        let a = s.create(r#"{"n":1}"#, &prog("Job", 0), None).unwrap();
+        s.open(&a.id).unwrap();
+        s.save(r#"{"n":2}"#, &prog("Job", 0)).unwrap();
+        // Something else is reading the file while it closes, so it cannot be tidied up then.
+        let reader = open_ro(&d.path().join("Job.btb")).unwrap();
+        reader.execute_batch("BEGIN; SELECT * FROM meta;").unwrap();
+        s.close(None).unwrap();
+        drop(reader);
+        let r = s.rename(&a.id, "Job B").unwrap();
+        s.list().unwrap();
+        assert!(!d.path().join("Job B.btb-wal").exists() && !d.path().join("Job B.btb-shm").exists());
+        // The backup asked for on closing comes after the rename.
+        s.backup(&a.id).unwrap();
+        assert_eq!(s.backups(&r.id).unwrap().len(), 1);
+        assert!(s.backup("never was").is_err());
+        // Left behind the same way, then only looked at from the main menu.
+        s.open(&r.id).unwrap();
+        s.save(r#"{"n":3}"#, &prog("Job B", 1)).unwrap();
+        let file = d.path().join("Job B.btb");
+        let reader = open_ro(&file).unwrap();
+        reader.execute_batch("BEGIN; SELECT * FROM meta;").unwrap();
+        s.close(None).unwrap();
+        drop(reader);
+        assert_eq!(s.list().unwrap()[0].done, 1);
+        assert!(!file.with_extension("btb-wal").exists() && !file.with_extension("btb-shm").exists());
+        assert_eq!(s.open(&r.id).unwrap().json, r#"{"n":3}"#);
+    }
+
+    #[test]
+    fn changes_survive_the_app_being_stopped_and_moving_folders() {
+        let (d, s) = store();
+        let a = s.create(r#"{"n":1}"#, &prog("Job", 0), None).unwrap();
+        s.open(&a.id).unwrap();
+        s.save(r#"{"n":2}"#, &prog("Job", 2)).unwrap();
+        // As if the power went off: the files as they are now, the newest change still in the -wal file.
+        let cut = d.path().join("cut");
+        std::fs::create_dir(&cut).unwrap();
+        for f in ["Job.btb", "Job.btb-wal"] { std::fs::copy(d.path().join(f), cut.join(f)).unwrap(); }
+        let new = d.path().join("new");
+        std::fs::create_dir(&new).unwrap();
+        copy_checklists(&cut, &new).unwrap();
+        for dir in [new, cut] {
+            let t = Store::new(dir).unwrap();
+            assert_eq!(t.list().unwrap()[0].done, 2);
+            assert_eq!(t.open("Job").unwrap().json, r#"{"n":2}"#);
+        }
+    }
+
+    #[test]
     fn folders_follow_rename_duplicate_delete() {
         let (_d, s) = store();
         let f = Folders {
@@ -1012,7 +1250,7 @@ mod tests {
         assert_eq!(s.folders().unwrap().m.get(&a.id).map(String::as_str), Some("f2"));
         let r = s.rename(&a.id, "Rear tire").unwrap();
         assert_eq!(s.folders().unwrap().m.get(&r.id).map(String::as_str), Some("f2"));
-        let d = s.duplicate(&r.id, "Rear tire 2").unwrap();
+        let d = s.duplicate(&r.id, "Rear tire 2", false).unwrap();
         assert_eq!(s.folders().unwrap().m.get(&d.id).map(String::as_str), Some("f2"), "copy stays in the folder");
         s.delete(&r.id).ok(); // the Recycle Bin may be unavailable in test environments
         let mut f2 = s.folders().unwrap();

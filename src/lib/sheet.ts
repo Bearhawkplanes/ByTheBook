@@ -96,6 +96,8 @@ export function parseCsv(text: string): string[][] {
   const first = t.slice(0, t.indexOf('\n') < 0 ? t.length : t.indexOf('\n'));
   const sep = (first.match(/\t/g)?.length ?? 0) > (first.match(/,/g)?.length ?? 0) ? '\t'
     : (first.match(/;/g)?.length ?? 0) > (first.match(/,/g)?.length ?? 0) ? ';' : ',';
+  // ="3/8" is how this app (and others) keep Excel from changing a cell: only the 3/8 counts.
+  const done = (c: string) => { const m = /^="([^]*)"$/.exec(c.trim()); return m ? m[1].replace(/""/g, '"') : c.trim(); };
   const rows: string[][] = [];
   let row: string[] = [], cur = '', q = false;
   for (let i = 0; i < t.length; i++) {
@@ -104,15 +106,15 @@ export function parseCsv(text: string): string[][] {
       if (ch === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; }
       else cur += ch;
     } else if (ch === '"' && !cur) q = true;
-    else if (ch === sep) { row.push(cur.trim()); cur = ''; }
+    else if (ch === sep) { row.push(done(cur)); cur = ''; }
     else if (ch === '\n' || ch === '\r') {
       if (ch === '\r' && t[i + 1] === '\n') i++;
-      row.push(cur.trim()); cur = '';
+      row.push(done(cur)); cur = '';
       if (row.some((c) => c)) rows.push(row);
       row = [];
     } else cur += ch;
   }
-  row.push(cur.trim());
+  row.push(done(cur));
   if (row.some((c) => c)) rows.push(row);
   return rows;
 }

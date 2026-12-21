@@ -5,6 +5,7 @@ mod stress;
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use store::{Backup, Folders, LogEntry, MediaInfo, Opened, Progress, Res, Store, Summary};
 use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Manager, State};
@@ -76,23 +77,24 @@ fn saves_info(app: AppHandle, s: State<Store>) -> SavesInfo {
 #[tauri::command]
 fn set_saves_dir(app: AppHandle, s: State<Store>, path: Option<String>, copy: bool) -> Res<SavesInfo> {
     let old = s.dir();
-    let mut c = read_config(&app);
-    c.saves = path;
-    write_config(&app, &c)?;
+    let was = read_config(&app).saves;
+    write_config(&app, &Config { saves: path })?;
     let (new, _) = saves_dir(&app);
+    let r = use_saves_dir(&s, &old, new, copy);
+    if let Err(e) = r {
+        // Not usable (or not everything copied): stay with the folder that works.
+        write_config(&app, &Config { saves: was })?;
+        return Err(e);
+    }
+    Ok(saves_info(app, s))
+}
+
+fn use_saves_dir(s: &Store, old: &Path, new: PathBuf, copy: bool) -> Res<()> {
     std::fs::create_dir_all(&new).map_err(|e| e.to_string())?;
     if copy && new != old {
-        for e in std::fs::read_dir(&old).map_err(|e| e.to_string())?.flatten() {
-            let p = e.path();
-            let name = e.file_name();
-            let is_btb = p.extension().and_then(|x| x.to_str()) == Some(store::EXT);
-            if (is_btb || name == ".folders.json") && !new.join(&name).exists() {
-                std::fs::copy(&p, new.join(&name)).map_err(|e| format!("{}: {e}", p.display()))?;
-            }
-        }
+        store::copy_checklists(&old, &new)?;
     }
-    s.set_dir(new)?;
-    Ok(saves_info(app, s))
+    s.set_dir(new)
 }
 
 // ---------- checklists ----------
@@ -114,12 +116,25 @@ fn open_checklist(s: State<Store>, id: String) -> Res<Opened> {
 
 /// Backups run on their own thread: the page never waits for one.
 fn backup_later(app: &AppHandle, id: String) {
+    BACKING_UP.fetch_add(1, Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(e) = app.state::<Store>().backup(&id) {
             eprintln!("backup of {id} failed: {e}");
         }
+        BACKING_UP.fetch_sub(1, Ordering::SeqCst);
     });
+}
+
+static BACKING_UP: AtomicUsize = AtomicUsize::new(0);
+
+/// Closing the window closes the checklist, which starts a backup: the program stays (without a window)
+/// until that is written, at most two minutes.
+fn finish_backups() {
+    let t = std::time::Instant::now();
+    while BACKING_UP.load(Ordering::SeqCst) > 0 && t.elapsed().as_secs() < 120 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 #[tauri::command]
@@ -139,18 +154,19 @@ fn close_checklist(app: AppHandle, s: State<Store>, keep: Option<Vec<String>>) -
 }
 
 #[tauri::command]
-fn rename_checklist(s: State<Store>, id: String, name: String) -> Res<Summary> {
-    s.rename(&id, &name)
+async fn rename_checklist(app: AppHandle, id: String, name: String) -> Res<Summary> {
+    // On another thread: it may have to wait for a backup that is reading the file.
+    tauri::async_runtime::spawn_blocking(move || app.state::<Store>().rename(&id, &name)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn duplicate_checklist(s: State<Store>, id: String, name: String) -> Res<Summary> {
-    s.duplicate(&id, &name)
+async fn duplicate_checklist(app: AppHandle, id: String, name: String, fresh: bool) -> Res<Summary> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Store>().duplicate(&id, &name, fresh)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn delete_checklist(s: State<Store>, id: String) -> Res<()> {
-    s.delete(&id)
+async fn delete_checklist(app: AppHandle, id: String) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Store>().delete(&id)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -182,8 +198,9 @@ async fn backup_restore(app: AppHandle, path: String) -> Res<Summary> {
 /// `json` and the media it still uses as `keep`.
 // ---------- stress runs (only when started with BTB_STRESS=<report file>; see stress.ts) ----------
 #[tauri::command]
-fn stress_info() -> bool {
-    std::env::var("BTB_STRESS").is_ok()
+fn stress_info() -> Option<String> {
+    // BTB_RUN picks the run: "stress" (stress.ts) or "save" (savetest.ts).
+    std::env::var("BTB_STRESS").ok().map(|_| std::env::var("BTB_RUN").unwrap_or_else(|_| "stress".into()))
 }
 
 #[tauri::command]
@@ -568,9 +585,12 @@ fn file_piece(path: &str, start: u64, end: Option<u64>) -> Res<(String, u64, Vec
     Ok((mime, total, buf))
 }
 
-/// Writes bytes made by the page (a picture with its drawing, say) to a file.
+/// Writes bytes made by the page (a picture with its drawing, say) to a file. The bytes are the request body;
+/// the path comes in the x-dest header (URL-encoded).
 #[tauri::command]
-async fn write_file(dest: String, data: Vec<u8>) -> Res<()> {
+async fn write_file(request: tauri::ipc::Request<'_>) -> Res<()> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("No data".into()) };
+    let dest = request.headers().get("x-dest").and_then(|v| v.to_str().ok()).map(pct_decode).ok_or("No file name")?;
     std::fs::write(&dest, data).map_err(|e| e.to_string())
 }
 
@@ -601,7 +621,19 @@ fn log_list(s: State<Store>, id: Option<String>) -> Res<Vec<LogEntry>> {
 
 #[tauri::command]
 fn read_text_file(path: String) -> Res<String> {
-    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+    std::fs::read(&path).map(|b| text_of(&b)).map_err(|e| e.to_string())
+}
+
+/// Text from a file, whichever way it was saved: UTF-8, Excel's "Unicode Text" (UTF-16), or Excel's plain CSV,
+/// which uses the old Windows letters (é, ß and so on would be lost if read as UTF-8).
+fn text_of(b: &[u8]) -> String {
+    if let Some((enc, skip)) = encoding_rs::Encoding::for_bom(b) {
+        return enc.decode_without_bom_handling(&b[skip..]).0.into_owned();
+    }
+    match std::str::from_utf8(b) {
+        Ok(s) => s.to_string(),
+        Err(_) => encoding_rs::WINDOWS_1252.decode_without_bom_handling(b).0.into_owned(),
+    }
 }
 
 #[tauri::command]
@@ -705,8 +737,13 @@ pub fn run() {
             open_saves_folder,
             open_path,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ByTheBook");
+        .build(tauri::generate_context!())
+        .expect("error while running ByTheBook")
+        .run(|_, e| {
+            if let tauri::RunEvent::Exit = e {
+                finish_backups();
+            }
+        });
 }
 
 #[cfg(test)]
