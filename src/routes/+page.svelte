@@ -26,6 +26,7 @@
   import CameraDialog from '$lib/CameraDialog.svelte';
   import SheetDialog from '$lib/SheetDialog.svelte';
   import PartsDialog from '$lib/PartsDialog.svelte';
+  import { updates } from '$lib/update.svelte';
   import { theme } from '$lib/theme.svelte';
   theme.apply();
 
@@ -48,7 +49,8 @@
       else if (p.type === 'leave') app.dropHint = null;
       else if (p.type === 'drop') { app.dropHint = null; if (!app.ask && p.paths.length) app.dropFiles(p.paths); }
     });
-    return () => { un.then((f) => f()); drop.then((f) => f()); clearInterval(save); };
+    const noLooking = updates.start();
+    return () => { noLooking(); un.then((f) => f()); drop.then((f) => f()); clearInterval(save); };
   });
 
   // Ctrl + / Ctrl − / Ctrl 0 zoom the whole window.

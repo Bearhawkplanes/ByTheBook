@@ -3,6 +3,7 @@
   import { app } from './app.svelte';
   import { api, type Summary, type Folder, type Hit } from './api';
   import { fmtDate, fmtEst } from './model';
+  import { updates } from './update.svelte';
   import Icon from './Icon.svelte';
 
   const rows = $derived(app.shown());
@@ -167,6 +168,11 @@
         </button>
         <button class="gear" onclick={() => (app.settingsOpen = true)} title="Settings" aria-label="Settings"><Icon name="gear" size={24} stroke={1.75} /></button>
       </div>
+      {#if updates.newer}
+        <button class="newver" onclick={() => updates.open().catch((e) => app.fail(e))} title="Opens the download page in your browser">
+          <Icon name="import" size={17} /><span><b>Version {updates.newer.version} is available</b><small>See what's new and download it</small></span>
+        </button>
+      {/if}
       <span class="ver">Version {__APP_VERSION__}</span>
     </div>
   </aside>
@@ -350,6 +356,12 @@
   .wn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gear { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: var(--radius); background: none; color: var(--bar-ink-2); }
   .gear:hover { background: var(--bar-2); color: var(--bar-ink); }
+  .newver { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; padding: 9px 10px; text-align: left; border: 1px solid var(--bar-go); border-radius: var(--radius); background: none; color: var(--bar-ink); }
+  .newver:hover { background: var(--bar-2); }
+  .newver :global(svg) { color: var(--bar-go); flex: none; }
+  .newver span { display: flex; flex-direction: column; min-width: 0; }
+  .newver b { font-size: 13px; font-weight: 600; }
+  .newver small { font-size: 11.5px; color: var(--bar-ink-2); }
   .ver { font-size: 11.5px; color: var(--bar-ink-2); padding: 8px 10px 0; opacity: 0.8; }
 
   main { position: relative; overflow: auto; min-width: 0; background: var(--paper); }

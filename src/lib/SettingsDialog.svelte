@@ -3,13 +3,14 @@
   import { open as pick } from './pick';
   import { api, type SavesInfo } from './api';
   import { theme, COLORS, DEFAULTS, type Scheme, type Mode } from './theme.svelte';
+  import { updates } from './update.svelte';
   import Icon from './Icon.svelte';
   import KeysList from './KeysList.svelte';
   import PeopleList from './PeopleList.svelte';
   import { keys } from './keys.svelte';
 
   // The sections, down the left side. "This checklist" only while one is open.
-  type Pane = 'look' | 'people' | 'keys' | 'pictures' | 'checklist' | 'files';
+  type Pane = 'look' | 'people' | 'keys' | 'pictures' | 'checklist' | 'files' | 'updates';
   const PANES = $derived([
     { id: 'look', t: 'Appearance', i: 'sun', d: 'Theme, size and colours' },
     { id: 'people', t: 'You and people', i: 'user', d: 'Who is working' },
@@ -17,6 +18,7 @@
     { id: 'pictures', t: 'Pictures', i: 'image', d: 'Shrinking photos' },
     ...(app.doc ? [{ id: 'checklist', t: 'This checklist', i: 'file', d: 'Wording and storage' }] : []),
     { id: 'files', t: 'Save folder', i: 'folder', d: 'Where checklists live' },
+    { id: 'updates', t: 'Updates', i: 'import', d: 'New versions' },
   ] as { id: Pane; t: string; i: string; d: string }[]);
   let pane = $state<Pane>((sessionStorage.getItem('btb.setPane') as Pane) || 'look');
   $effect(() => { if (!PANES.some((p) => p.id === pane)) pane = 'look'; sessionStorage.setItem('btb.setPane', pane); });
@@ -197,6 +199,25 @@
               {/if}
             </div>
           {/if}
+
+        {:else if pane === 'updates'}
+          <h3>Updates</h3>
+          <div class="card">
+            <div class="line"><span class="lab">This version</span><b>{__APP_VERSION__}</b>
+              <button class="btn sm" onclick={() => updates.check()} disabled={updates.state === 'looking'}>Check now</button></div>
+            <p class="muted small" role="status">
+              {#if updates.state === 'looking'}Checking…
+              {:else if updates.newer}Version {updates.newer.version} is available.
+              {:else if updates.state === 'latest'}You have the newest version.
+              {:else if updates.state === 'offline'}Could not check. Is this computer online?
+              {/if}</p>
+            {#if updates.newer}<button class="btn primary getit" onclick={() => updates.open().catch((e) => app.fail(e))}><Icon name="import" size={16} />Open the download page</button>{/if}
+          </div>
+          <div class="card">
+            <label class="check"><input type="checkbox" checked={updates.on} onchange={(e) => updates.setOn(e.currentTarget.checked)} /><span><b>Tell me when a new version is out</b><br />
+              <span class="muted">Looks on GitHub when the app starts and once a day. Nothing about you or your checklists is sent, and nothing is downloaded by itself.</span></span></label>
+          </div>
+          <p class="muted small">Installing a new version keeps your checklists, pictures, backups and settings.</p>
         {/if}
       </div>
     </div>
@@ -243,6 +264,8 @@
   .check .muted { font-size: 13px; }
   .zoom { display: flex; align-items: center; gap: 6px; }
   .zoom .z { min-width: 56px; justify-content: center; }
+  .line > .btn { margin-left: auto; }
+  .getit { margin-top: 10px; }
   .kind { font-size: 13px; margin: 6px 0 8px; }
   .row { display: flex; gap: 8px; }
   .saves { display: flex; align-items: center; gap: 10px; }

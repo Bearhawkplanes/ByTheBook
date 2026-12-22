@@ -52,7 +52,7 @@ All P0 items were built and tried in the running app on Dec 16, 2026 (import, ch
 | 29 | Drawing and text on pictures | Edit mode, Fit view: Draw (8 colours, size) and Text (click to place; drag to move, click to change or remove); undo the last mark, clear all. Stored as data over the picture, the picture itself is never changed. The eye hides them all without deleting. Text: 7 fonts every Windows computer has, bold, 8 colours or any colour | ✅ |
 | 30 | Right-click a picture | Copy (with drawings unless hidden), Download with drawings, Download without drawings (pictures and work photos everywhere) | ✅ |
 | 31 | Mechanical wording switch | In Print / export, saved per checklist: Project / Serial no. / Technician / Inspector boxes, "inspector sign-off", "Torque / spec" label | ✅ |
-| 32 | Auto-update | `tauri-plugin-updater` + GitHub release workflow | ⬜ |
+| 32 | Update notice | The main menu says when a newer release is published on GitHub and opens its download page (Settings > Updates to turn off). The installer replaces the old version in place and deletes nothing (`src-tauri/installer/hooks.nsh`). Installing by itself is not planned | ✅ |
 | 33 | Portable mode | A `Checklists` folder next to ByTheBook.exe is used automatically | ✅ |
 | 34 | Loading screen | Shown while opening, closing, printing and saving big checklists (card fades in after 0.15 s) | ✅ |
 | 35 | Tutorial | Was a placeholder; decide what it should be | ⬜ |
